@@ -28,12 +28,16 @@ Isaac Lab 的 BAM 驱动只有一个 `error_gain`，因此取 `0.166 × 1.3217 =
 目标限速 `max_velocity=100 rad/s` 每步可走 0.5 rad，等于不限速，这里不建模。
 `tests/test_constants.py` 检查所有数值与 mjlab 版和参数文件一致。
 
-以上只在配置层面验证（载入任务、比对参数、质量缩放计算），**尚未在 GPU 上跑过训练**。
+验证状态（2026-12-01）：在 RTX 5090（Linux 驱动 580.178.04，Isaac Lab `ed56359`）上，Flat 和
+Rough 两个任务各跑了 64 环境 × 5 轮冒烟训练，均正常结束（物理后端 `newton_mjwarp`，日志显示质量
+0.7372 kg → 0.8200 kg，×1.1123）；`tests/` 5 项通过。**尚未跑过正式训练，也未在实机上验证策略。**
 
 ## 安装（在有 NVIDIA GPU 的 Linux 电脑上）
 
-要求（Isaac Lab 3.1）：Ubuntu 22.04+，Turing 或更新的 GPU，Linux 驱动 ≥ 595.58.03
-（`nvidia-smi` 查看）。只装 Newton 后端，不需要 Isaac Sim。
+要求（Isaac Lab 3.1）：Ubuntu 22.04+，Turing 或更新的 GPU。驱动 580.178.04 已实测可用
+（`nvidia-smi` 查看），更低版本未测。只装 Newton 后端，不需要 Isaac Sim。
+
+Isaac Lab 3.1 的 `isaaclab train` 没有 `--headless` 参数，默认就不开窗口。
 
 ```bash
 git clone https://github.com/isaac-sim/IsaacLab.git
@@ -72,8 +76,12 @@ uv run --no-sync isaaclab play --task Replica-Velocity-Flat-MicroDuck-HD1910 \
 
 ```bash
 python -m pytest software/training-isaaclab/tests/test_constants.py   # 不需要 Isaac Lab
-uv run --no-sync python -m pytest /path/to/software/training-isaaclab/tests  # 在 Isaac Lab 环境中
+# 在 Isaac Lab 目录执行。Isaac Lab 环境不带 pytest，用 --with 临时加入
+uv run --no-sync --with pytest python -m pytest /path/to/software/training-isaaclab/tests
 ```
+
+如果装了 ROS（`PYTHONPATH` 指向 `/opt/ros/...`），pytest 会自动加载 ROS 的插件并报
+`No module named 'lark'`。在命令前加 `env -u PYTHONPATH` 即可。
 
 ## 来源
 
