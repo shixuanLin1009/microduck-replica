@@ -1,0 +1,84 @@
+# 飞特 HD-1910 复刻版：Isaac Lab 训练任务
+
+在 Isaac Lab 官方的 MicroDuck 任务（`IsaacContrib-Velocity-*-MicroDuck`）上，只把机器人换成
+飞特版：HD-1910 舵机的 BAM 模型、2S 电池压降、飞特整机质量。奖励、61 维观测、指令、地形
+完全沿用官方任务，所以策略接口与 mjlab 版（[../training](../training)）一致。
+
+为什么有这一版：Isaac Lab 支持相机传感器（Newton Warp 渲染器，装了 Isaac Sim 还可用 RTX），
+以后要做带视觉的策略时可以直接在这里加相机。mjlab 版继续保留，用于对照和 CPU sim2sim。
+
+| 任务 | 说明 |
+|---|---|
+| `Replica-Velocity-Flat-MicroDuck-HD1910` | 平地行走，4096 环境 |
+| `Replica-Velocity-Rough-MicroDuck-HD1910` | 崎岖地形，16384 环境，默认左右对称数据增强 |
+
+两者都可加 `presets=backlash` 使用带 ±1° 齿隙铰链的机器人模型。
+
+## 与官方 XL330 任务的差别
+
+| 项目 | 官方 | 本版本 |
+|---|---|---|
+| 舵机模型 | XL330 m6，`kp_fw=200`，限流 1.75 A | HD-1910 m6（LuwuDynamics `1910_m6.json`），`kp_fw=5`，无限流，PWM 上限 0.97 |
+| 供电 | 6.5–8.2 V，压降增益 0–0.2，下限 6.0 V | 6.4–8.4 V，压降增益 0–0.4，下限 5.0 V |
+| 质量 | 原模型（约 737 g），仅躯干 ±5% | 所有刚体缩放到 820 g（按 USD 实际总质量计算比例），每个刚体再 ±10% |
+| 命令延迟 | 3–6 个仿真步 | 相同 |
+
+HD-1910 在 BAM 中是 `sts3215` 类型：占空比 = 误差 × kp × 0.166 × `error_gain_ratio`。
+Isaac Lab 的 BAM 驱动只有一个 `error_gain`，因此取 `0.166 × 1.3217 = 0.2194`。参数文件里的
+目标限速 `max_velocity=100 rad/s` 每步可走 0.5 rad，等于不限速，这里不建模。
+`tests/test_constants.py` 检查所有数值与 mjlab 版和参数文件一致。
+
+以上只在配置层面验证（载入任务、比对参数、质量缩放计算），**尚未在 GPU 上跑过训练**。
+
+## 安装（在有 NVIDIA GPU 的 Linux 电脑上）
+
+要求（Isaac Lab 3.1）：Ubuntu 22.04+，Turing 或更新的 GPU，Linux 驱动 ≥ 595.58.03
+（`nvidia-smi` 查看）。只装 Newton 后端，不需要 Isaac Sim。
+
+```bash
+git clone https://github.com/isaac-sim/IsaacLab.git
+cd IsaacLab
+git checkout ed56359          # 本任务验证时的版本（2026-12-01 main，3.1.0）
+uv sync
+uv pip install -e /path/to/microduck-replica/software/training-isaaclab
+uv run --no-sync isaaclab list_envs | grep HD1910
+```
+
+之后的命令都在 IsaacLab 目录执行，用 `uv run --no-sync`，避免 uv 把这个包同步掉。
+
+## 训练
+
+```bash
+# 冒烟测试
+uv run --no-sync isaaclab train --task Replica-Velocity-Flat-MicroDuck-HD1910 \
+    --rl_library rsl_rl --num_envs 64 --max_iterations 5
+
+# 平地正式训练（称重后改质量）
+MICRODUCK_HD1910_MASS_KG=0.820 uv run --no-sync isaaclab train \
+    --task Replica-Velocity-Flat-MicroDuck-HD1910 --rl_library rsl_rl --max_iterations 6000
+
+# 看结果并导出 ONNX（写到 logs/.../exported/policy.onnx）
+uv run --no-sync isaaclab play --task Replica-Velocity-Flat-MicroDuck-HD1910 \
+    --rl_library rsl_rl --checkpoint latest --viz newton
+```
+
+质量也可以不用环境变量，直接用 Hydra 覆盖：
+`env.events.mass_inertia.params.target_mass_kg=0.835`。
+
+官方配方默认 50000 轮；6000 轮是 mjlab 版的经验预算，按曲线再调整。导出的 ONNX 输入 61 维、
+输出 14 维，可以用 mjlab 版的 `scripts/infer_policy.py --hd1910` 做 CPU sim2sim 对照。
+
+## 测试
+
+```bash
+python -m pytest software/training-isaaclab/tests/test_constants.py   # 不需要 Isaac Lab
+uv run --no-sync python -m pytest /path/to/software/training-isaaclab/tests  # 在 Isaac Lab 环境中
+```
+
+## 来源
+
+- 任务、MDP、机器人 USD：[isaac-sim/IsaacLab](https://github.com/isaac-sim/IsaacLab)
+  `isaaclab_tasks/contrib/microduck`、`isaaclab_assets/robots/microduck.py`（BSD-3-Clause）
+- HD-1910 BAM 参数：[LuwuDynamics/xgoduck_rl](https://github.com/LuwuDynamics/xgoduck_rl)（Apache-2.0），
+  见 [参数来源](../training/src/mjlab_microduck/robot/hd1910/README.md)
+- 本目录代码：Apache-2.0
