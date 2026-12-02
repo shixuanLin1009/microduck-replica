@@ -11,8 +11,31 @@
 |---|---|
 | `Replica-Velocity-Flat-MicroDuck-HD1910` | 平地行走，4096 环境 |
 | `Replica-Velocity-Rough-MicroDuck-HD1910` | 崎岖地形，16384 环境，默认左右对称数据增强 |
+| `Replica-Velocity-Flat-MicroDuck-HD1910FT` | 平地行走，舵机改用**飞特官方** HD-1910 m6 参数，默认左右对称数据增强 |
 
-两者都可加 `presets=backlash` 使用带 ±1° 齿隙铰链的机器人模型。
+都可加 `presets=backlash` 使用带 ±1° 齿隙铰链的机器人模型。
+
+平地 `HD1910` 任务默认**不开**左右对称；2026-12-02 实测不开时策略学成左右不对称的步态（两髋 yaw
+同向、靠甩头平衡），训练时请加 `--agent rsl_rl_with_symmetry_cfg_entry_point`。`HD1910FT`
+任务默认就开。
+
+### 飞特官方参数版（`HD1910FT`）
+
+只换舵机参数，其余（`kp_fw=5`、供电、质量、延迟、奖励、观测）与 `HD1910` 相同，
+`tests/test_isaaclab_cfg.py` 会检查这一点。参数文件见 [params/](params/README.md)
+（飞特 ftservo-bam `79eff6d` 的 m6，原样保存）。飞特的 `HD1910Actuator` 是标准 BAM
+电压控制：占空比 = 误差 × kp × 0.163，限幅 ±0.97，无限流、无目标限速，直接对应
+Isaac Lab BAM 驱动的 `error_gain=0.163`。
+
+| P=5、7.4 V | 陆吾 1910 M6（`HD1910`） | 飞特 m6（`HD1910FT`） |
+|---|---|---|
+| 堵转力矩 | 0.91 N·m | 1.37 N·m |
+| 小误差静刚度 | 1.03 N·m/rad | 1.15 N·m/rad |
+| 空载转速 | 11.5 rad/s | 12.7 rad/s |
+
+两份哪份更接近真机**还没在台架上验证**。2026-12-02 两版各平地对称训练 6000 轮，步态几乎一样
+（膝盖平均弯约 ±0.78 rad，比官方 XL330 同样 6000 轮的 ±0.40 蹲得深），飞特版膝盖扭矩饱和时间
+较少（27% 对 37%）。以上都只是仿真结果。
 
 ## 与官方 XL330 任务的差别
 

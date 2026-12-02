@@ -25,6 +25,27 @@ def test_motor_fit_matches_json():
     assert c.ERROR_GAIN == pytest.approx(0.166 * fit["error_gain_ratio"])
 
 
+FT_JSON = HERE / "params/feetech_hd1910_7_4V_m6.json"
+FT_SHA256 = "81a441fb921130bcc9bcfbd9ee0c77e3c38d9ab758bc7e0559fb029c436355ba"  # docs/HD-1910-M6参数来源.md
+
+
+def test_feetech_fit_matches_json():
+    import hashlib
+
+    assert hashlib.sha256(FT_JSON.read_bytes()).hexdigest() == FT_SHA256
+    fit = json.loads(FT_JSON.read_text())
+    assert fit["actuator"] == "hd1910" and fit["model"] == "m6"
+    for key in ("kt", "armature", "friction_base", "friction_stribeck", "friction_viscous",
+                "dtheta_stribeck", "alpha", "load_friction_motor", "load_friction_external",
+                "load_friction_motor_stribeck", "load_friction_external_stribeck",
+                "load_friction_motor_quad", "load_friction_external_quad"):
+        assert getattr(c, "FT_" + key.upper()) == fit[key], key
+    assert c.FT_RESISTANCE == fit["R"]
+    # Feetech HD1910Actuator: error_gain 0.163, max_pwm 0.97, no error_gain_ratio, no rate limiter.
+    assert "error_gain_ratio" not in fit and "max_velocity" not in fit
+    assert c.FT_ERROR_GAIN == 0.163 and c.FT_MAX_PWM == 0.97
+
+
 def _mjlab_constants():
     import ast
 
