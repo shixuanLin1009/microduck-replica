@@ -1,0 +1,64 @@
+#!/bin/sh
+# Pollen's duck-sim with a Feetech HD-1910 body. See README.md.
+#
+#   ./duck-sim-ft setup     # once: fetch and build the two upstream repos
+#   ./duck-sim-ft           # window opens, the duck stands up
+#   ./duck-sim-ft drive     # everything else is passed to the official scripts/duck-sim
+set -eu
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="${DUCK_SIM_FT_HOME:-$HERE/../../upstream/duck-sim}"
+# The versions this was tested with. duck-body has no stable API, so do not float them.
+MICRODUCK_REV=40f02ee9a4d21d5dd97a4194ff83a688341cf137   # 0.25.1
+RL_REV=5cb94acc14fdaeca0e0e2b20e076b18761db0aaf          # develop, 2026-12
+
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+fetch() { # name revision
+    if [ ! -d "$ROOT/$1/.git" ]; then
+        git init -q "$ROOT/$1"
+        git -C "$ROOT/$1" remote add origin "https://github.com/pollen-robotics/$1.git"
+    fi
+    [ "$(git -C "$ROOT/$1" rev-parse -q --verify HEAD || true)" = "$2" ] && return 0
+    git -C "$ROOT/$1" fetch -q --depth 1 origin "$2"
+    git -C "$ROOT/$1" checkout -q --detach "$2"
+}
+
+setup() {
+    for tool in git uv cargo curl python3; do
+        command -v "$tool" >/dev/null || die "$tool is not installed"
+    done
+    mkdir -p "$ROOT"
+    fetch microduck "$MICRODUCK_REV"
+    fetch microduck_rl "$RL_REV"
+    (cd "$ROOT/microduck_rl" && uv sync --frozen)
+    (cd "$ROOT/microduck" && cargo build -p robotd -p robotctl -p tof -p sounds -p configd -p updater)
+    echo "ready: $0"
+}
+
+[ "${1:-}" = setup ] && { setup; exit; }
+[ -x "$ROOT/microduck_rl/.venv/bin/python" ] || die "run \`$0 setup\` first"
+ROOT="$(cd "$ROOT" && pwd)"
+
+# scripts/duck-sim starts "$DUCK_SIM_RL/.venv/bin/python -m mjlab_microduck.sim.body_server ...".
+# Hand it a look-alike checkout whose python swaps that one module; both upstream repos stay clean.
+SHIM="$ROOT/feetech-rl"
+mkdir -p "$SHIM/.venv/bin"
+ln -sfn "$ROOT/microduck_rl/src" "$SHIM/src"
+ln -sfn "$ROOT/microduck_rl/.venv/lib" "$SHIM/.venv/lib"
+cat > "$SHIM/.venv/bin/python" <<'SH'
+#!/bin/sh
+if [ "${1:-}" = -m ] && [ "${2:-}" = mjlab_microduck.sim.body_server ]; then
+    shift 2
+    export PYTHONPATH="$DUCK_SIM_FT_DIR"
+    exec "$DUCK_SIM_FT_PYTHON" -m feetech_body_server "$@"
+fi
+exec "$DUCK_SIM_FT_PYTHON" "$@"
+SH
+chmod +x "$SHIM/.venv/bin/python"
+
+export DUCK_SIM_FT_DIR="$HERE"
+export DUCK_SIM_FT_PYTHON="$ROOT/microduck_rl/.venv/bin/python"
+export DUCK_SIM_RL="$SHIM"
+export DUCK_SIM_STATE="${DUCK_SIM_STATE:-$HOME/.cache/duck-sim-ft}"
+exec "$ROOT/microduck/scripts/duck-sim" "$@"
