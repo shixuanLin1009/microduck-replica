@@ -112,6 +112,12 @@ try {
   await page.getByText('指令：前 0.00、左 0.00 m/s、左轉 0.75').waitFor();
   await page.keyboard.up('KeyQ');
   await page.getByText('指令：前 0.00、左 0.00 m/s、左轉 0.00').waitFor();
+  // The keys also work after a click in the picture.
+  await page.frameLocator('iframe').locator('body').click();
+  await page.keyboard.down('KeyS');
+  await page.getByText('指令：前 -0.30').waitFor();
+  await page.keyboard.up('KeyS');
+  await page.getByText('指令：前 0.00、左 0.00 m/s、左轉 0.00').waitFor();
   await page.getByRole('button', { name: '從左面推' }).click();
   await page.getByRole('button', { name: '從前面丟' }).click();
   await page.getByText('跌倒 2 次').waitFor();
@@ -155,6 +161,7 @@ try {
   await page.getByRole('button', { name: /開啟 3D|改播這個/ }).click();
   await page.frameLocator('iframe').getByText('fake viewer').waitFor();
   await page.getByText('實際：').waitFor();
+  assert.equal(await page.getByLabel('訓練紀錄', { exact: true }).first().inputValue(), 'baseline_smoke_wb1');
   await shot('viewer');
   await page.getByRole('button', { name: '關閉' }).click();
   await page.locator('iframe').waitFor({ state: 'detached' });

@@ -67,13 +67,27 @@ export function RobotControls({ robot }: { robot: RobotStatus }) {
   return (
     <Stack>
       <Status robot={robot} send={send} />
-      <SimpleGrid cols={{ base: 1, md: 3 }} spacing="xl">
+      <SimpleGrid cols={{ base: 1, sm: 3, lg: 1 }} spacing="lg">
         <WalkControls send={send} />
         <PushControls send={send} />
         <BallControls send={send} />
       </SimpleGrid>
     </Stack>
   );
+}
+
+/** Lets the walking keys work after a click in the 3D picture, which has its own window. */
+export function passKeysOn(picture: Window) {
+  const pass = (event: KeyboardEvent) => {
+    if (!(event.code in KEYS) || (event.target as Element).closest('input, textarea')) return;
+    event.preventDefault();
+    event.stopPropagation(); // the picture would move its camera
+    const { type, code, ctrlKey, metaKey } = event;
+    document.body.dispatchEvent(new KeyboardEvent(type, { code, ctrlKey, metaKey, bubbles: true }));
+  };
+  picture.addEventListener('keydown', pass, true);
+  picture.addEventListener('keyup', pass, true);
+  picture.addEventListener('blur', () => window.dispatchEvent(new Event('blur')));
 }
 
 type Send = (command: RobotCommand) => void;
@@ -159,29 +173,31 @@ function WalkControls({ send }: { send: Send }) {
       <Text fw={600} size="sm">
         走路
       </Text>
-      <SimpleGrid cols={3} spacing={6} w={156}>
-        {PAD.map(({ label, icon: Icon, direction }) => (
-          <ActionIcon
-            key={label}
-            size={48}
-            variant={direction === STOP ? 'filled' : 'light'}
-            aria-label={label}
-            title={label}
-            onClick={() => walk(direction)}
-          >
-            <Icon size={22} />
+      <Group align="flex-start">
+        <SimpleGrid cols={3} spacing={6} w={156} style={{ flexShrink: 0 }}>
+          {PAD.map(({ label, icon: Icon, direction }) => (
+            <ActionIcon
+              key={label}
+              size={48}
+              variant={direction === STOP ? 'filled' : 'light'}
+              aria-label={label}
+              title={label}
+              onClick={() => walk(direction)}
+            >
+              <Icon size={22} />
+            </ActionIcon>
+          ))}
+          <span />
+          <ActionIcon size={48} variant="light" aria-label="後退" title="後退" onClick={() => walk([-1, 0, 0])}>
+            <IconArrowDown size={22} />
           </ActionIcon>
-        ))}
-        <span />
-        <ActionIcon size={48} variant="light" aria-label="後退" title="後退" onClick={() => walk([-1, 0, 0])}>
-          <IconArrowDown size={22} />
-        </ActionIcon>
-      </SimpleGrid>
+        </SimpleGrid>
+        <Text size="xs" c="dimmed" style={{ flex: '1 1 130px' }}>
+          按鈕按一下就一直走，按「停」才停。鍵盤按住才走：W、S 前後，A、D 左右，Q、E
+          轉向。
+        </Text>
+      </Group>
       <LabelledSlider label="速度" unit="m/s" value={speed} onChange={setSpeed} min={0.1} max={0.4} step={0.05} />
-      <Text size="xs" c="dimmed">
-        按鈕按一下就一直走，按「停」才停。鍵盤按住才走：W、S 前後，A、D 左右，Q、E
-        轉向。點過 3D 畫面後，要先點一下這裡，鍵盤才有反應。
-      </Text>
     </Stack>
   );
 }
