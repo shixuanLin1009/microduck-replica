@@ -24,7 +24,10 @@ def main() -> None:
         help="also open this and the other projects' pages to your Tailscale devices",
     )
     args = parser.parse_args()
-    config = load_config(args.config)
+    try:
+        config = load_config(args.config)
+    except ValueError as error:
+        parser.error(str(error))
     address = tailscale_address() if args.tailscale else None
     app = create_app(config, tailscale=address)
     if args.print_openapi:
