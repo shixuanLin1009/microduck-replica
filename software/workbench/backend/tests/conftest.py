@@ -34,7 +34,7 @@ def config(tmp_path) -> Config:
 def client(config):
     with TestClient(create_app(config), base_url="http://127.0.0.1:8200") as client:
         yield client
-        client.post("/api/viewer/close")  # it would outlive the test
+        client.post("/api/viewer/close")
 
 
 def settings(**changes) -> dict:
@@ -44,6 +44,7 @@ def settings(**changes) -> dict:
         "name": "Test run",
         "num_envs": 64,
         "max_iterations": 6,
+        "watch": False,  # the 3D view would outlive the test
     }
     return base | changes
 

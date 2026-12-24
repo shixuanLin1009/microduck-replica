@@ -4,8 +4,8 @@
 [server]
 host = "127.0.0.1"
 port = 8200
-# Extra host names the page may be opened under, e.g. your Tailscale name.
-# allowed_hosts = ["my-pc.my-tailnet.ts.net"]
+# Extra host names the page may be opened under. Tailscale addresses and names ending in
+# .ts.net always work.
 allowed_hosts = []
 # Where jobs, logs and the database live.
 state_dir = "~/.local/state/microduck-workbench"
@@ -15,7 +15,8 @@ launcher = "auto"
 [engines.isaaclab]
 root = "~/IsaacLab-3.1"
 command = ["uv", "run", "--no-sync", "isaaclab", "train"]
-play_command = ["uv", "run", "--no-sync", "isaaclab", "play"]
+# Runs the workbench's own play and test program inside Isaac Lab's environment.
+play_command = ["uv", "run", "--no-sync", "python"]
 tasks = [
   "Replica-Velocity-Flat-MicroDuck-HD1910FT",
   "Replica-Velocity-Flat-MicroDuck-HD1910",
@@ -35,3 +36,10 @@ tasks = [
 [models]
 # Searched for .3mf and .stl files, including subfolders. Files are only read.
 folders = ["../microduck-replica-cad"]
+
+# Other projects' pages on this PC, offered on the start page. Links use the address you opened
+# the workbench under, with this port.
+[[projects]]
+name = "EBiM 機械手臂"
+description = "EBiM-SN 2027 機器人競賽"
+port = 8000

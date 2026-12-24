@@ -12,7 +12,7 @@ def wait_score(client, *statuses: str) -> dict:
 
 
 def test_finished_training_is_tested(client, config):
-    job = client.post("/api/jobs", json=settings(watch=False)).json()
+    job = client.post("/api/jobs", json=settings()).json()
     run_id = wait_for(client, job["id"], "completed")["run_id"]
     score = wait_score(client, "completed")
     assert score["settings"] == {
@@ -35,20 +35,19 @@ def test_finished_training_is_tested(client, config):
 
 def test_smoke_and_unwanted_tests_are_skipped(client):
     for changes in ({"score": False}, {"max_iterations": 1}):
-        job = client.post("/api/jobs", json=settings(watch=False, **changes)).json()
+        job = client.post("/api/jobs", json=settings(**changes)).json()
         wait_for(client, job["id"], "completed")
     assert client.get("/api/scores").json() == []
 
 
 def test_failed_and_refused_tests(client):
-    quiet = {"watch": False, "score": False}
-    job = client.post("/api/jobs", json=settings(**quiet)).json()
+    job = client.post("/api/jobs", json=settings(score=False)).json()
     run_id = wait_for(client, job["id"], "completed")["run_id"]
     body = {"checkpoint": {"run_id": run_id, "file": "model_0.pt"}, "task": ISAAC_TASK}
     assert client.post("/api/scores", json=body).status_code == 201
     assert "cannot load this checkpoint" in wait_score(client, "failed")["log"]
 
-    mjlab = settings(engine="mjlab", task=MJLAB_TASK, **quiet)
+    mjlab = settings(engine="mjlab", task=MJLAB_TASK, score=False)
     job = client.post("/api/jobs", json=mjlab).json()
     other = wait_for(client, job["id"], "completed")["run_id"]
     body["checkpoint"] = {"run_id": other, "file": "model_5.pt"}

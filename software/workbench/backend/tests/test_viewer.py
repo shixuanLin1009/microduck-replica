@@ -6,11 +6,9 @@ import pytest
 from conftest import ISAAC_TASK, MJLAB_TASK, settings, wait_for
 from starlette.websockets import WebSocketDisconnect
 
-QUIET = {"watch": False, "score": False}
-
 
 def make_run(client, **changes) -> str:
-    job = client.post("/api/jobs", json=settings(**QUIET, **changes)).json()
+    job = client.post("/api/jobs", json=settings(score=False, **changes)).json()
     return wait_for(client, job["id"], "completed")["run_id"]
 
 
@@ -99,7 +97,7 @@ def test_robot_obeys_commands(client):
 
 
 def test_training_is_shown_and_follows_new_checkpoints(client):
-    job = settings(name="slow walk", max_iterations=100, score=False)
+    job = settings(name="slow walk", max_iterations=100, watch=True, score=False)
     first = client.post("/api/jobs", json=job).json()
     view = wait_view(client, lambda v: v["robot"])
     assert view["settings"]["follow"]

@@ -3,10 +3,11 @@
 A web page for training and 3D work on your own PC. It never talks to a robot or drives motors.
 
 - **Train:** start, queue and stop Isaac Lab and mjlab runs, watch curves and logs, compare runs, and continue from a checkpoint. Runs started from a terminal are listed too.
-- **Watch in 3D:** open any checkpoint and see the simulated robot walk, live in the page.
+- **Watch and steer:** see the simulated robot walk while it trains, or open any checkpoint. For Isaac Lab runs you can tell it where to walk, push it and throw balls at it.
+- **Test:** every finished Isaac Lab training is tested: does it follow walking commands, and does it stay up when pushed. The results are on the run's page.
 - **Printed parts:** turn, measure and download the parts in your 3MF and STL files. The files are never changed.
 
-Scored evaluation, video, ONNX export and editing parts are not in it yet.
+Video, ONNX export and editing parts are not in it yet.
 
 ## Start it
 
@@ -32,21 +33,36 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
 
 ## The 3D view
 
-- It runs the engine's own `play` program, which serves its [Viser](https://viser.studio) page on a port from 8210 up. The workbench shows that page in a frame.
-- One view is open at a time. It runs beside the training queue and shares the GPU with it, and it keeps running until you close it.
-- Viser normally listens on every network interface without a login. The workbench forces it to `127.0.0.1`, so the 3D view only works in a browser on the PC itself.
-- Isaac Lab only installs Viser when asked to. For the commit this was tested with (ed56359), run the command below once. `--no-deps` matters: without it, uv downgrades a package that Isaac Lab already has. A later `uv sync` may remove these packages again.
+- Isaac Lab runs use `backend/src/workbench/isaac/arena.py`, which runs inside Isaac Lab's own environment with one robot. mjlab runs use mjlab's `play` program, which has its own controls in the picture and no pushes or balls.
+- During a training the view shows the newest checkpoint and moves on when a newer one is saved. It is a second, small simulation, so it costs some GPU time; switch it off in the training form if you need all of it. If you close the view, it stays closed for that training.
+- The robot demonstrates a fixed walk until you give a command. When it falls, it is put back on its feet after 1.5 seconds.
+- Balls hit the whole body because the view uses the robot model with full collision shapes. Training and the tests use the walking model, where only the soles collide.
+- One view is open at a time. It keeps running until you close it, or until the next training opens its own; a view you opened or steer yourself is not replaced.
+- Isaac Lab only installs Viser, which draws the picture, when asked to. For the commit this was tested with (ed56359), run the command below once. `--no-deps` matters: without it, uv downgrades a package that Isaac Lab already has. A later `uv sync` may remove these packages again.
 
   ```bash
   uv pip install --no-deps --python ~/IsaacLab-3.1/.venv/bin/python \
       viser==1.0.30 msgspec==0.20.0 zstandard==0.25.0
   ```
-- Isaac Lab's play program also writes `exported/policy.pt` and `policy.onnx` into the folder of the run you open.
 - mjlab does not record a run's task, so for runs started in a terminal you choose it.
+
+## The test
+
+320 simulated robots run at the same time for 8 seconds, 16 per test: eight walking commands, and twelve pushes (1, 2 and 3 N for 0.2 seconds, from four sides) while walking forward at 0.2 m/s. The speed error compares each robot's mean velocity after the first second with its command. Results are kept in the workbench's state folder. They describe the simulation, not the real robot.
+
+## Open it from another computer
+
+```bash
+./install-service.sh
+```
+
+This keeps the workbench running in the background, also after a restart, and forwards port 80 of the PC's Tailscale address to it. Then open `http://<Tailscale IP>/` on any of your Tailscale devices. If `tailscale serve` is refused, run `sudo tailscale set --operator=$USER` once. `./install-service.sh --remove` undoes it.
+
+The start page lists the projects on the PC. Another project's page needs its own port forwarded, for example `tailscale serve --bg --tcp=8000 tcp://localhost:8000`.
 
 ## Security
 
-The server listens on `127.0.0.1` and has no login. Do not set `host` to `0.0.0.0`: anyone who can reach the page can start jobs on your PC. To use it from a phone, put it behind something that checks who you are, such as Tailscale Serve, and add that host name to `allowed_hosts`.
+There is no login. The server listens on `127.0.0.1`, and Tailscale only forwards your own devices and people you shared the PC with. **All of them can start trainings and steer the simulation.** Do not set `host` to `0.0.0.0`, which would open the page to the whole local network. Requests from other web sites and under unknown host names are refused, and the 3D picture passes through the same checks.
 
 ## How it is built
 
