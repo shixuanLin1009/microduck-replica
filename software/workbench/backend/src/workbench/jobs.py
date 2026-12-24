@@ -1,0 +1,292 @@
+"""The job queue: one training job uses the GPU at a time, the rest wait in order."""
+
+import json
+import logging
+import os
+import re
+import threading
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel
+from sqlalchemy import Engine
+from sqlmodel import Field, Session, SQLModel, create_engine, select
+
+from .config import Config
+from .engines import (
+    SettingsError,
+    TrainSettings,
+    build_command,
+    check_settings,
+    engine_config,
+    engine_problem,
+    run_name,
+)
+from .launcher import Launcher
+from .runs import RunLibrary
+
+log = logging.getLogger(__name__)
+
+JobStatus = Literal["queued", "running", "stopping", "completed", "stopped", "failed"]
+ACTIVE = ("running", "stopping")
+_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+
+
+class Job(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    name: str
+    engine: str
+    task: str
+    settings: str  # TrainSettings as JSON
+    status: str = Field(default="queued", index=True)
+    created_at: datetime
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    exit_code: int | None = None
+    error: str | None = None
+    handle: str | None = None
+    run_id: str | None = None
+
+
+class JobView(BaseModel):
+    id: int
+    name: str
+    settings: TrainSettings
+    status: JobStatus
+    created_at: datetime
+    started_at: datetime | None
+    ended_at: datetime | None
+    exit_code: int | None
+    error: str | None
+    run_id: str | None
+
+
+class LogChunk(BaseModel):
+    text: str
+    next_offset: int
+    # True when older output was left out.
+    skipped: bool
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _aware(value: datetime | None) -> datetime | None:
+    """SQLite drops the time zone; everything stored is UTC."""
+    return value.replace(tzinfo=UTC) if value and value.tzinfo is None else value
+
+
+def view(job: Job) -> JobView:
+    return JobView(
+        id=job.id,
+        name=job.name,
+        settings=TrainSettings.model_validate_json(job.settings),
+        status=job.status,
+        created_at=_aware(job.created_at),
+        started_at=_aware(job.started_at),
+        ended_at=_aware(job.ended_at),
+        exit_code=job.exit_code,
+        error=job.error,
+        run_id=job.run_id,
+    )
+
+
+class JobQueue:
+    def __init__(self, config: Config, runs: RunLibrary, launcher: Launcher):
+        self._config = config
+        self._runs = runs
+        self._launcher = launcher
+        self._jobs_dir = config.server.state_dir / "jobs"
+        self._jobs_dir.mkdir(parents=True, exist_ok=True)
+        self._db: Engine = create_engine(f"sqlite:///{config.server.state_dir / 'workbench.db'}")
+        SQLModel.metadata.create_all(self._db)
+        # Guards every change of a job's status, from requests and from the worker thread.
+        self._lock = threading.RLock()
+        self._wake = threading.Event()
+        self._closing = False
+        self._thread: threading.Thread | None = None
+
+    # Worker -----------------------------------------------------------------------------------
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._work, name="job-queue", daemon=True)
+        self._thread.start()
+
+    def close(self) -> None:
+        """Stop watching. Running jobs carry on and are picked up at the next start."""
+        self._closing = True
+        self._wake.set()
+        if self._thread:
+            self._thread.join(timeout=10)
+        self._db.dispose()
+
+    def _work(self) -> None:
+        while not self._closing:
+            try:
+                self.tick()
+            except Exception:
+                log.exception("Job queue step failed; trying again")
+            self._wake.wait(1.0)
+            self._wake.clear()
+
+    def tick(self) -> None:
+        with self._lock, Session(self._db) as session:
+            for job in session.exec(select(Job).where(Job.status.in_(ACTIVE))).all():
+                self._watch(job)
+                session.add(job)
+                session.commit()
+            if session.exec(select(Job).where(Job.status.in_(ACTIVE))).first():
+                return
+            job = session.exec(select(Job).where(Job.status == "queued").order_by(Job.id)).first()
+            if job:
+                self._launch(job)
+                session.add(job)
+                session.commit()
+
+    def _watch(self, job: Job) -> None:
+        settings = TrainSettings.model_validate_json(job.settings)
+        if job.run_id is None:
+            job.run_id = self._runs.find_by_suffix(settings.engine, run_name(settings, job.id))
+        if self._launcher.alive(job.handle):
+            return
+        # The wrapper writes this file before it exits, so look only once it is gone.
+        try:
+            code = json.loads((self._dir(job.id) / "exit.json").read_text())["code"]
+        except (OSError, ValueError, KeyError):
+            code = None
+        job.exit_code, job.ended_at = code, _now()
+        if job.status == "stopping":
+            job.status = "stopped"
+        elif code == 0:
+            job.status = "completed"
+        else:
+            job.status = "failed"
+            job.error = (
+                "工作意外中斷，沒有留下結束代碼（可能是電腦重新開機或登出）"
+                if code is None
+                else f"訓練程式以代碼 {code} 結束，原因請看紀錄最後幾行"
+            )
+
+    def _launch(self, job: Job) -> None:
+        settings = TrainSettings.model_validate_json(job.settings)
+        job.started_at = _now()
+        try:
+            if problem := engine_problem(self._config, settings.engine):
+                raise SettingsError(problem)
+            argv, extra_env = build_command(
+                self._config, settings, run_name(settings, job.id), self._checkpoint(settings)
+            )
+            folder = self._dir(job.id)
+            folder.mkdir(parents=True, exist_ok=True)
+            spec = {
+                "argv": argv,
+                "cwd": str(engine_config(self._config, settings.engine).root),
+                "env": self._environment() | extra_env,
+            }
+            path = folder / "spec.json"
+            path.touch(mode=0o600)
+            path.write_text(json.dumps(spec), encoding="utf-8")
+            job.handle = self._launcher.start(job.id, folder)
+            job.status = "running"
+        except (OSError, SettingsError) as error:
+            job.status, job.error, job.ended_at = "failed", str(error), _now()
+
+    @staticmethod
+    def _environment() -> dict[str, str]:
+        # The backend's own virtual environment, and a ROS setup's PYTHONPATH, must not leak in.
+        dropped = {"PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"}
+        env = {key: value for key, value in os.environ.items() if key not in dropped}
+        home = Path.home()
+        tools = [str(home / ".local" / "bin"), str(home / ".cargo" / "bin")]
+        env["PATH"] = os.pathsep.join([env.get("PATH", os.defpath), *tools])
+        env["PYTHONUNBUFFERED"] = "1"
+        return env
+
+    def _checkpoint(self, settings: TrainSettings) -> Path | None:
+        if settings.checkpoint is None:
+            return None
+        try:
+            path = self._runs.path(settings.checkpoint.run_id) / settings.checkpoint.file
+        except KeyError:
+            raise SettingsError("找不到要接續的訓練紀錄") from None
+        if not path.is_file():
+            raise SettingsError(f"找不到檢查點 {settings.checkpoint.file}")
+        if not settings.checkpoint.run_id.startswith(f"{settings.engine}~"):
+            raise SettingsError("檢查點必須來自同一套訓練引擎")
+        return path
+
+    def _dir(self, job_id: int) -> Path:
+        return self._jobs_dir / str(job_id)
+
+    # Requests ---------------------------------------------------------------------------------
+
+    def create(self, settings: TrainSettings) -> JobView:
+        check_settings(self._config, settings)
+        self._checkpoint(settings)
+        if problem := engine_problem(self._config, settings.engine):
+            raise SettingsError(problem)
+        with self._lock, Session(self._db) as session:
+            job = Job(
+                name=settings.name,
+                engine=settings.engine,
+                task=settings.task,
+                settings=settings.model_dump_json(),
+                created_at=_now(),
+            )
+            session.add(job)
+            session.commit()
+            session.refresh(job)
+            result = view(job)
+        self._wake.set()
+        return result
+
+    def views(self) -> list[JobView]:
+        with Session(self._db) as session:
+            return [view(job) for job in session.exec(select(Job).order_by(Job.id.desc())).all()]
+
+    def get(self, job_id: int) -> JobView:
+        with Session(self._db) as session:
+            job = session.get(Job, job_id)
+            if job is None:
+                raise KeyError(job_id)
+            return view(job)
+
+    def stop(self, job_id: int) -> JobView:
+        """Cancel a queued job or stop a running one. A finished job is left as it is."""
+        with self._lock, Session(self._db) as session:
+            job = session.get(Job, job_id)
+            if job is None:
+                raise KeyError(job_id)
+            if job.status == "queued":
+                job.status, job.ended_at = "stopped", _now()
+            elif job.status == "running":
+                self._launcher.stop(job.handle)
+                job.status = "stopping"
+            session.add(job)
+            session.commit()
+            session.refresh(job)
+            return view(job)
+
+    def log(self, job_id: int, offset: int | None, limit: int = 256 * 1024) -> LogChunk:
+        """Output from ``offset`` on, or the last part when no offset is given."""
+        self.get(job_id)
+        path = self._dir(job_id) / "output.log"
+        if not path.is_file():
+            return LogChunk(text="", next_offset=0, skipped=False)
+        size = path.stat().st_size
+        start = min(offset, size) if offset is not None else max(0, size - limit // 4)
+        skipped = offset is None and start > 0
+        if size - start > limit:
+            start, skipped = size - limit, True
+        with path.open("rb") as stream:
+            stream.seek(start)
+            data = stream.read(limit)
+        # Hand out whole lines only, so no character or colour code is cut in half.
+        end = data.rfind(b"\n") + 1
+        text = data[:end].decode("utf-8", errors="replace")
+        if skipped:
+            text = text.partition("\n")[2]
+        text = _ANSI.sub("", text).replace("\r\n", "\n")
+        return LogChunk(text=text, next_offset=start + end, skipped=skipped)

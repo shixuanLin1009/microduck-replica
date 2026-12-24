@@ -1,0 +1,149 @@
+// Clicks through the whole app in a real browser, with a stand-in for the training engines.
+//   npm run build && npm run e2e
+// Set CHROMIUM to a browser binary, and SHOTS to a folder to keep screenshots.
+import { spawn } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+import { chromium } from 'playwright-core';
+
+const PORT = 8297;
+const URL = `http://127.0.0.1:${PORT}`;
+const backend = resolve(import.meta.dirname, '../../backend');
+const work = mkdtempSync(join(tmpdir(), 'workbench-e2e-'));
+const isaac = process.env.ISAAC_ROOT ?? join(work, 'isaaclab');
+mkdirSync(isaac, { recursive: true });
+mkdirSync(join(work, 'mjlab'));
+const python = join(backend, '.venv/bin/python');
+const fake = join(backend, 'tests/fake_train.py');
+const engine = (id, root) =>
+  `[engines.${id}]\nroot = ${JSON.stringify(root)}\ncommand = ${JSON.stringify([python, fake, id])}\n`;
+const config = join(work, 'workbench.toml');
+writeFileSync(
+  config,
+  `[server]\nport = ${PORT}\nlauncher = "process"\nstate_dir = ${JSON.stringify(join(work, 'state'))}\n` +
+    engine('isaaclab', isaac) +
+    engine('mjlab', join(work, 'mjlab')),
+);
+
+const server = spawn(python, ['-m', 'workbench.main', '--config', config], { stdio: 'inherit' });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+const problems = [];
+try {
+  for (let i = 0; ; i++) {
+    if (await fetch(`${URL}/api/engines`).then((r) => r.ok, () => false)) break;
+    assert(i < 100, 'the backend did not start');
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 900 },
+    deviceScaleFactor: 2,
+    locale: 'zh-TW',
+  });
+  page.on('pageerror', (error) => problems.push(error.message));
+  page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
+  const shot = async (name) => {
+    if (!process.env.SHOTS) return;
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) });
+  };
+
+  // A smoke test fills the reward table for the next form.
+  await page.goto(`${URL}/new`);
+  await page.getByLabel('名稱').fill('baseline');
+  await page.getByRole('button', { name: /先試跑/ }).click();
+  await page.getByText('完成', { exact: true }).waitFor();
+  await page.getByText('Learning iteration 4/5').waitFor();
+
+  // A slow run with one edited weight.
+  await page.goto(`${URL}/new`);
+  await page.getByLabel('名稱').fill('slow airtime');
+  await page.getByLabel('訓練輪數').fill('400');
+  await page.getByRole('button', { name: '獎勵權重' }).click();
+  await page.getByLabel('air_time 權重').fill('1.5');
+  assert(await page.getByLabel('action_rate_l2 權重').isDisabled());
+  await shot('new');
+  await page.getByRole('button', { name: '開始訓練' }).click();
+  await page.waitForURL(/\/jobs\/2$/);
+  const [job] = await fetch(`${URL}/api/jobs`).then((r) => r.json());
+  assert.deepEqual(job.settings.reward_weights, { air_time: 1.5 });
+
+  // A second one waits its turn.
+  await page.goto(`${URL}/new?job=2`);
+  await page.getByLabel('名稱').fill('slow next');
+  await page.getByRole('button', { name: '開始訓練' }).click();
+  await page.waitForURL(/\/jobs\/3$/);
+  await page.getByText('前面的訓練結束後就會開始').waitFor();
+
+  await page.goto(URL);
+  await page.getByText('排隊中（1）').waitFor();
+  await page.getByText(/第 \d+ 輪 \/ 400/).waitFor();
+  await page.waitForTimeout(4000);
+  await shot('home');
+  await page.getByRole('link', { name: 'slow airtime' }).first().click();
+  await page.getByText('Learning iteration 10/400').waitFor();
+  await shot('job');
+
+  await page.getByRole('link', { name: '看曲線' }).click();
+  await page.getByRole('img', { name: '平均總獎勵 曲線' }).waitFor();
+  await page.goBack();
+  await page.getByRole('button', { name: '停止' }).click();
+  await page.getByRole('button', { name: '停止訓練' }).click();
+  await page.getByText('已停止').waitFor();
+
+  await page.goto(`${URL}/runs`);
+  await page.getByRole('checkbox', { name: /slow_airtime/ }).check();
+  await page.getByRole('checkbox', { name: /baseline_smoke/ }).check();
+  await page.getByRole('link', { name: '比較 2 筆' }).click();
+  await page.getByText('最後的數值').waitFor();
+  assert.equal(await page.locator('canvas').count(), 2);
+  await shot('compare-small');
+
+  // Continue from a checkpoint.
+  await page.goto(`${URL}/runs`);
+  await page.getByRole('link', { name: /baseline_smoke/ }).click();
+  await page.getByRole('tab', { name: /檢查點/ }).click();
+  await page.getByRole('link', { name: '從這裡接續' }).first().click();
+  await page.getByText('從 model_4.pt 接續').waitFor();
+
+  if (process.env.ISAAC_ROOT) {
+    await page.goto(`${URL}/runs`);
+    await page.getByRole('link', { name: /mjlab_20000/ }).waitFor();
+    await shot('runs');
+    await page.getByRole('link', { name: /mjlab_20000/ }).click();
+    await page.getByRole('img', { name: '平均總獎勵 曲線' }).waitFor();
+    await shot('run');
+    await page.goto(`${URL}/runs`);
+    await page.getByRole('checkbox', { name: /mjlab_20000/ }).check();
+    await page.getByRole('checkbox', { name: /flat_6000/ }).check();
+    await page.getByRole('link', { name: '比較 2 筆' }).click();
+    await page.getByText('最後的數值').waitFor();
+    await shot('compare');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await shot('compare-dark');
+    await page.emulateMedia({ colorScheme: 'light' });
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ['/', '/new', '/runs', '/jobs/2']) {
+    await page.goto(URL + path);
+    await page.waitForTimeout(800);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    assert(overflow <= 0, `${path} is ${overflow}px too wide on a phone`);
+    if (path !== '/runs') await shot(`phone${path.replace(/\W/g, '-')}`);
+  }
+  assert.deepEqual(problems, []);
+  console.log('all browser checks passed');
+} finally {
+  await browser.close();
+  for (const { id, status } of await fetch(`${URL}/api/jobs`).then((r) => r.json(), () => [])) {
+    if (status === 'running') await fetch(`${URL}/api/jobs/${id}/stop`, { method: 'POST' });
+  }
+  server.kill('SIGINT');
+  await new Promise((done) => server.once('exit', done));
+  rmSync(work, { recursive: true, force: true });
+}

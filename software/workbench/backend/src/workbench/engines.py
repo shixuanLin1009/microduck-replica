@@ -1,0 +1,130 @@
+"""What can be trained, which settings are accepted, and the command each engine gets.
+
+The command is always a list of arguments built from checked values. Nothing the browser
+sends reaches a shell or becomes a free-form argument.
+"""
+
+import re
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from .config import Config, EngineConfig
+
+EngineId = Literal["isaaclab", "mjlab"]
+ENGINE_LABELS: dict[EngineId, str] = {"isaaclab": "Isaac Lab", "mjlab": "mjlab"}
+
+# Read by the HD-1910 tasks of both engines.
+MASS_ENV_VAR = "MICRODUCK_HD1910_MASS_KG"
+
+RewardName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
+RewardWeight = Annotated[float, Field(ge=-1000, le=1000, allow_inf_nan=False)]
+
+
+class SettingsError(ValueError):
+    """The settings are well formed but cannot be used."""
+
+
+class CheckpointRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    file: str = Field(pattern=r"^model_\d+\.pt$")
+
+
+class TrainSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    engine: EngineId
+    task: str
+    name: str = Field(min_length=1, max_length=60)
+    num_envs: int = Field(ge=16, le=65536)
+    max_iterations: int = Field(ge=1, le=200_000)
+    seed: int = Field(default=42, ge=0, le=2**31 - 1)
+    save_interval: int = Field(default=250, ge=1, le=10_000)
+    learning_rate: float | None = Field(default=None, ge=1e-6, le=1e-2, allow_inf_nan=False)
+    mass_kg: float | None = Field(default=None, ge=0.3, le=2.0, allow_inf_nan=False)
+    symmetry: bool = False
+    backlash: bool = False
+    checkpoint: CheckpointRef | None = None
+    reward_weights: dict[RewardName, RewardWeight] = Field(default_factory=dict, max_length=64)
+
+
+def engine_config(config: Config, engine: EngineId) -> EngineConfig:
+    return getattr(config.engines, engine)
+
+
+def engine_problem(config: Config, engine: EngineId) -> str | None:
+    """Why the engine cannot run on this PC, or None when it looks ready."""
+    cfg = engine_config(config, engine)
+    if not cfg.root.is_dir():
+        return f"找不到資料夾 {cfg.root}"
+    if cfg.command[0] == "uv" and not (cfg.root / ".venv").exists():
+        return f"{cfg.root} 還沒有安裝環境（缺少 .venv）"
+    return None
+
+
+def run_name(settings: TrainSettings, job_id: int) -> str:
+    """Folder suffix for the run; the job id makes it unique, so the run can be found again."""
+    slug = re.sub(r"[^A-Za-z0-9]+", "_", settings.name).strip("_").lower()[:40]
+    return f"{slug}_wb{job_id}" if slug else f"wb{job_id}"
+
+
+def check_settings(config: Config, settings: TrainSettings) -> None:
+    if settings.task not in engine_config(config, settings.engine).tasks:
+        raise SettingsError(f"設定檔裡沒有這個任務：{settings.task}")
+    if settings.engine == "mjlab":
+        if settings.symmetry or settings.backlash:
+            raise SettingsError("左右對稱和齒隙選項只有 Isaac Lab 支援")
+        if settings.num_envs % 4:
+            raise SettingsError("mjlab 的環境數必須是 4 的倍數")
+    if settings.mass_kg is not None and "HD1910" not in settings.task:
+        raise SettingsError("只有 HD-1910 任務可以設定整機重量")
+
+
+def build_command(
+    config: Config, settings: TrainSettings, name: str, checkpoint: Path | None
+) -> tuple[list[str], dict[str, str]]:
+    """Return the argument list and the extra environment variables."""
+    check_settings(config, settings)
+    env = {} if settings.mass_kg is None else {MASS_ENV_VAR: repr(settings.mass_kg)}
+    build = _isaaclab_args if settings.engine == "isaaclab" else _mjlab_args
+    return [
+        *engine_config(config, settings.engine).command,
+        *build(settings, name, checkpoint),
+    ], env
+
+
+def _isaaclab_args(s: TrainSettings, name: str, checkpoint: Path | None) -> list[str]:
+    args = ["--task", s.task, "--rl_library", "rsl_rl", "--num_envs", str(s.num_envs)]
+    args += ["--max_iterations", str(s.max_iterations), "--seed", str(s.seed)]
+    args += ["--run_name", name, "--logger", "tensorboard"]
+    if s.symmetry:
+        args += ["--agent", "rsl_rl_with_symmetry_cfg_entry_point"]
+    if checkpoint is not None:
+        args += ["--checkpoint", str(checkpoint)]
+    if s.backlash:
+        args.append("presets=backlash")
+    args.append(f"agent.save_interval={s.save_interval}")
+    if s.learning_rate is not None:
+        args.append(f"agent.algorithm.learning_rate={s.learning_rate!r}")
+    args += [f"env.rewards.{term}.weight={weight!r}" for term, weight in s.reward_weights.items()]
+    return args
+
+
+def _mjlab_args(s: TrainSettings, name: str, checkpoint: Path | None) -> list[str]:
+    args = [s.task, "--env.scene.num-envs", str(s.num_envs)]
+    args += ["--agent.max-iterations", str(s.max_iterations), "--agent.seed", str(s.seed)]
+    args += ["--agent.save-interval", str(s.save_interval)]
+    args += ["--agent.run-name", name, "--agent.logger", "tensorboard"]
+    if s.learning_rate is not None:
+        args += ["--agent.algorithm.learning-rate", repr(s.learning_rate)]
+    for term, weight in s.reward_weights.items():
+        args += [f"--env.rewards.{term.replace('_', '-')}.weight", repr(weight)]
+    if checkpoint is not None:
+        # mjlab only looks inside the task's own experiment folder and takes patterns.
+        args += ["--agent.resume", "True"]
+        args += ["--agent.load-run", f"^{re.escape(checkpoint.parent.name)}$"]
+        args += ["--agent.load-checkpoint", f"^{re.escape(checkpoint.name)}$"]
+    return args

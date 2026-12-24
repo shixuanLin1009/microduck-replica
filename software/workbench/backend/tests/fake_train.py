@@ -1,0 +1,101 @@
+"""Stands in for both training engines: same arguments, folders and files, no GPU.
+
+    python fake_train.py isaaclab --task T --run_name N --max_iterations 5 ...
+    python fake_train.py mjlab T --agent.run-name N --agent.max-iterations 5 ...
+
+A run name containing "crash" fails half way; one containing "slow" takes 0.2 s per iteration.
+"""
+
+import json
+import math
+import os
+import struct
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+from tensorboard.compat.proto.event_pb2 import Event
+
+ENV_YAML = """\
+rewards:
+  track_lin_vel:
+    func: !!python/name:some.module.track ''
+    params:
+      joint_ids: !!python/object/apply:builtins.slice
+      - null
+      - null
+      - null
+    weight: 2.0
+  air_time:
+    weight: 3.0
+  action_rate_l2:
+    weight: -0.1
+curriculum:
+  action_rate_weight:
+    params:
+      address: rewards.action_rate_l2.weight
+      modify_params:
+        stages:
+        - !!python/tuple
+          - 12000
+          - -0.2
+"""
+
+
+def write_scalars(stream, step: int, scalars: dict[str, float]) -> None:
+    event = Event(step=step, wall_time=time.time())
+    for tag, value in scalars.items():
+        event.summary.value.add(tag=tag, simple_value=value)
+    payload = event.SerializeToString()
+    stream.write(struct.pack("<QI", len(payload), 0) + payload + struct.pack("<I", 0))
+    stream.flush()
+
+
+def main() -> None:
+    engine, args = sys.argv[1], sys.argv[2:]
+
+    def option(name: str) -> str:
+        return args[args.index(name) + 1]
+
+    if engine == "isaaclab":
+        task, name = option("--task"), option("--run_name")
+        iterations, experiment = int(option("--max_iterations")), "fake_isaac"
+    else:
+        task, name = args[0], option("--agent.run-name")
+        iterations, experiment = int(option("--agent.max-iterations")), "fake_mjlab"
+
+    stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    run = Path("logs/rsl_rl") / experiment / f"{stamp}_{name}"
+    (run / "params").mkdir(parents=True)
+    (run / "params" / "env.yaml").write_text(ENV_YAML)
+    (run / "params" / "agent.yaml").write_text(f"max_iterations: {iterations}\nseed: 42\n")
+    if engine == "isaaclab":
+        (run / "run.json").write_text(json.dumps({"task": task}))
+    print("mass", os.environ.get("MICRODUCK_HD1910_MASS_KG"), flush=True)
+
+    with (run / f"events.out.tfevents.{int(time.time())}.pc.1.0").open("wb") as events:
+        for i in range(iterations):
+            if "crash" in name and i >= iterations // 2:
+                raise RuntimeError("simulated failure")
+            reward = 120 * (1 - math.exp(-3 * i / iterations)) + 3 * math.sin(i)
+            write_scalars(
+                events,
+                i,
+                {
+                    "Training/mean_reward": reward,
+                    "Training/mean_episode_length": 8 * reward,
+                    "Episode_Reward/track_lin_vel": reward / 90,
+                    "Episode_Reward/air_time": reward / 110,
+                    "Loss/value": float("nan") if i == 0 else 1 / i,
+                },
+            )
+            print(f"\x1b[1mLearning iteration {i}/{iterations}\x1b[0m\nMean reward: {reward:.2f}")
+            sys.stdout.flush()
+            if i % 5 == 0 or i == iterations - 1:
+                (run / f"model_{i}.pt").write_bytes(b"checkpoint")
+            time.sleep(0.2 if "slow" in name else 0)
+
+
+if __name__ == "__main__":
+    main()

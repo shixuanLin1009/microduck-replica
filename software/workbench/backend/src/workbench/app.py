@@ -1,0 +1,170 @@
+"""HTTP interface. ``/api/docs`` lists every endpoint."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+from typing import Annotated
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .config import WORKBENCH_DIR, Config
+from .engines import ENGINE_LABELS, EngineId, SettingsError, TrainSettings, engine_problem
+from .engines import engine_config as get_engine_config
+from .jobs import JobQueue, JobView, LogChunk
+from .launcher import make_launcher
+from .runs import MetricSeries, RewardTerm, RunDetail, RunLibrary, RunSummary
+from .system import SystemStatus, read_system
+
+FRONTEND = WORKBENCH_DIR / "frontend" / "dist"
+
+
+class EngineInfo(BaseModel):
+    id: EngineId
+    label: str
+    root: str
+    tasks: list[str]
+    problem: str | None
+
+
+class RewardDefaults(BaseModel):
+    """Reward weights of a task, read from the newest run that did not change them."""
+
+    run_id: str | None
+    run_name: str | None
+    run_started_at: datetime | None
+    terms: list[RewardTerm]
+
+
+def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
+    config.server.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    runs = RunLibrary(config)
+    jobs = JobQueue(config, runs, make_launcher(config.server.launcher))
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        jobs.start()
+        yield
+        jobs.close()
+
+    app = FastAPI(
+        title="Microduck workbench",
+        lifespan=lifespan,
+        docs_url="/api/docs",
+        redoc_url=None,
+        openapi_url="/api/openapi.json",
+    )
+
+    # The page can start programs, so other web sites must not be able to use it. The host check
+    # defeats DNS rebinding; the origin check defeats requests sent from another site.
+    @app.middleware("http")
+    async def same_origin(request: Request, call_next):
+        origin = request.headers.get("origin")
+        writes = request.method not in ("GET", "HEAD")
+        if writes and origin and urlsplit(origin).netloc != request.headers.get("host"):
+            return JSONResponse({"detail": "不接受其他網站送來的請求"}, status_code=403)
+        return await call_next(request)
+
+    hosts = {"127.0.0.1", "localhost", config.server.host, *config.server.allowed_hosts}
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=sorted(hosts - {"0.0.0.0", "*"}))
+
+    @app.exception_handler(SettingsError)
+    async def bad_settings(_request: Request, error: SettingsError):
+        return JSONResponse({"detail": str(error)}, status_code=422)
+
+    @app.exception_handler(KeyError)
+    async def not_found(_request: Request, _error: KeyError):
+        return JSONResponse({"detail": "找不到這筆資料"}, status_code=404)
+
+    @app.get("/api/engines")
+    def list_engines() -> list[EngineInfo]:
+        return [
+            EngineInfo(
+                id=engine,
+                label=label,
+                root=str(get_engine_config(config, engine).root),
+                tasks=get_engine_config(config, engine).tasks,
+                problem=engine_problem(config, engine),
+            )
+            for engine, label in ENGINE_LABELS.items()
+        ]
+
+    @app.get("/api/system")
+    def system() -> SystemStatus:
+        return read_system(config)
+
+    @app.get("/api/jobs")
+    def list_jobs() -> list[JobView]:
+        return jobs.views()
+
+    @app.post("/api/jobs", status_code=201)
+    def create_job(settings: TrainSettings) -> JobView:
+        return jobs.create(settings)
+
+    @app.get("/api/jobs/{job_id}")
+    def get_job(job_id: int) -> JobView:
+        return jobs.get(job_id)
+
+    @app.post("/api/jobs/{job_id}/stop")
+    def stop_job(job_id: int) -> JobView:
+        return jobs.stop(job_id)
+
+    @app.get("/api/jobs/{job_id}/log")
+    def job_log(job_id: int, offset: Annotated[int | None, Query(ge=0)] = None) -> LogChunk:
+        return jobs.log(job_id, offset)
+
+    def with_tasks(found: list[RunSummary]) -> list[RunSummary]:
+        """mjlab runs do not name their task; for runs started here the job knows it."""
+        tasks = {job.run_id: job.settings.task for job in jobs.views() if job.run_id}
+        return [
+            run if run.task else run.model_copy(update={"task": tasks.get(run.id)}) for run in found
+        ]
+
+    @app.get("/api/runs")
+    def list_runs() -> list[RunSummary]:
+        return with_tasks(runs.summaries())
+
+    @app.get("/api/runs/{run_id}")
+    def get_run(run_id: str) -> RunDetail:
+        detail = runs.detail(run_id)
+        return detail.model_copy(update={"summary": with_tasks([detail.summary])[0]})
+
+    @app.get("/api/runs/{run_id}/metrics")
+    def run_metrics(
+        run_id: str,
+        tag: Annotated[list[str], Query(max_length=64)],
+        max_points: Annotated[int, Query(ge=10, le=5000)] = 800,
+    ) -> list[MetricSeries]:
+        return runs.metrics(run_id, tag, max_points)
+
+    @app.get("/api/reward-defaults")
+    def reward_defaults(engine: EngineId, task: str) -> RewardDefaults:
+        changed = {job.run_id for job in jobs.views() if job.settings.reward_weights}
+        for run in with_tasks(runs.summaries()):
+            matches = run.engine == engine and run.task == task and run.id not in changed
+            if matches and (terms := runs.rewards(run.id)):
+                return RewardDefaults(
+                    run_id=run.id,
+                    run_name=run.name,
+                    run_started_at=run.started_at,
+                    terms=terms,
+                )
+        return RewardDefaults(run_id=None, run_name=None, run_started_at=None, terms=[])
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def page(path: str) -> FileResponse:
+        if path.startswith("api/"):
+            raise HTTPException(404)
+        root = frontend.resolve()
+        file = (root / path).resolve()
+        if path and file.is_relative_to(root) and file.is_file():
+            return FileResponse(file)
+        if not (root / "index.html").is_file():
+            raise HTTPException(503, "前端還沒有建置，請執行 start.sh")
+        return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache"})
+
+    return app

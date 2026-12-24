@@ -1,0 +1,20 @@
+.log {
+  height: 60vh;
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  font: 12px/1.5 ui-monospace, "DejaVu Sans Mono", monospace;
+  white-space: pre;
+  border-radius: var(--mantine-radius-md);
+  background: light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-8));
+  border: 1px solid var(--mantine-color-default-border);
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.numeric {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

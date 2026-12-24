@@ -1,0 +1,6 @@
+workbench.toml
+backend/.venv/
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+frontend/openapi.json

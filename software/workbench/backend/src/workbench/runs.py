@@ -1,0 +1,242 @@
+"""Finds training runs on disk, whoever started them, and reads their settings."""
+
+import json
+import math
+import re
+from datetime import datetime
+from pathlib import Path
+from threading import Lock
+
+import yaml
+from pydantic import BaseModel
+
+from .config import Config
+from .engines import ENGINE_LABELS, EngineId, engine_config
+from .events import ScalarStore, downsample
+
+REWARD_TAGS = ("Training/mean_reward", "Train/mean_reward")
+LENGTH_TAGS = ("Training/mean_episode_length", "Train/mean_episode_length")
+_CHECKPOINT = re.compile(r"model_(\d+)\.pt")
+_RUN_ID = re.compile(r"(isaaclab|mjlab)~([\w.-]+)~([\w.-]+)", re.ASCII)
+_RUN_DIR = re.compile(r"(\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d)(?:_(.+))?")
+
+
+class _ConfigLoader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
+    """Reads the engines' YAML without running the Python objects named in it."""
+
+
+def _plain(loader: yaml.Loader, _suffix: str, node: yaml.Node):
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node, deep=True)
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node, deep=True)
+    return _suffix or node.value
+
+
+_ConfigLoader.add_multi_constructor("tag:yaml.org,2002:python/", _plain)
+
+
+def read_yaml(path: Path) -> dict:
+    try:
+        data = yaml.load(path.read_text(encoding="utf-8"), Loader=_ConfigLoader)
+    except (OSError, yaml.YAMLError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+class RunSummary(BaseModel):
+    id: str
+    engine: EngineId
+    engine_label: str
+    experiment: str
+    folder: str
+    name: str
+    task: str | None
+    started_at: datetime | None
+    updated_at: datetime
+    iterations_planned: int | None
+    iteration: int | None
+    reward: float | None
+    episode_length: float | None
+    checkpoints: int
+
+
+class Checkpoint(BaseModel):
+    file: str
+    iteration: int
+    size_bytes: int
+
+
+class RewardTerm(BaseModel):
+    name: str
+    weight: float
+    # A curriculum changes this weight during training, so a value set at the start is replaced.
+    scheduled: bool
+
+
+class RunDetail(BaseModel):
+    summary: RunSummary
+    path: str
+    checkpoints: list[Checkpoint]
+    tags: list[str]
+    rewards: list[RewardTerm]
+    agent_config: str
+
+
+class MetricSeries(BaseModel):
+    tag: str
+    steps: list[int]
+    values: list[float | None]
+
+
+def _finite(value: float | None) -> float | None:
+    return value if value is not None and math.isfinite(value) else None
+
+
+def reward_terms(env: dict) -> list[RewardTerm]:
+    scheduled = set()
+    for term in (env.get("curriculum") or {}).values():
+        params = (term or {}).get("params") or {}
+        if match := re.fullmatch(r"rewards\.(\w+)\.weight", str(params.get("address"))):
+            scheduled.add(match[1])  # Isaac Lab
+        if "weight_stages" in params:
+            scheduled.add(params.get("reward_name"))  # mjlab
+    return [
+        RewardTerm(name=name, weight=term["weight"], scheduled=name in scheduled)
+        for name, term in (env.get("rewards") or {}).items()
+        if isinstance(term, dict) and isinstance(term.get("weight"), (int, float))
+    ]
+
+
+class RunLibrary:
+    def __init__(self, config: Config):
+        self._config = config
+        self._scalars = ScalarStore()
+        self._cache_path = config.server.state_dir / "run-summaries.json"
+        self._lock = Lock()
+        try:
+            self._cache = json.loads(self._cache_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self._cache = {}
+
+    def path(self, run_id: str) -> Path:
+        """Folder of a run. Raises KeyError for anything that is not an existing run."""
+        match = _RUN_ID.fullmatch(run_id)
+        if not match or {".", ".."} & {match[2], match[3]}:
+            raise KeyError(run_id)
+        path = engine_config(self._config, match[1]).log_root / match[2] / match[3]
+        if not (path / "params").is_dir():
+            raise KeyError(run_id)
+        return path
+
+    def folders(self) -> list[tuple[EngineId, Path]]:
+        return [
+            (engine, params.parent)
+            for engine in ENGINE_LABELS
+            for params in engine_config(self._config, engine).log_root.glob("*/*/params")
+        ]
+
+    def summaries(self) -> list[RunSummary]:
+        runs = [self._summary(engine, path) for engine, path in self.folders()]
+        self._save_cache({run.id for run in runs})
+        return sorted(runs, key=lambda run: run.updated_at, reverse=True)
+
+    def find_by_suffix(self, engine: EngineId, name: str) -> str | None:
+        """Run whose folder ends in the unique name that a job was given."""
+        for params in engine_config(self._config, engine).log_root.glob(f"*/*_{name}/params"):
+            return self.run_id(engine, params.parent)
+        return None
+
+    @staticmethod
+    def run_id(engine: EngineId, path: Path) -> str:
+        return f"{engine}~{path.parent.name}~{path.name}"
+
+    def detail(self, run_id: str) -> RunDetail:
+        path = self.path(run_id)
+        checkpoints = [
+            Checkpoint(file=p.name, iteration=int(m[1]), size_bytes=p.stat().st_size)
+            for p in path.glob("model_*.pt")
+            if (m := _CHECKPOINT.fullmatch(p.name))
+        ]
+        agent = path / "params" / "agent.yaml"
+        return RunDetail(
+            summary=self._summary(run_id.split("~")[0], path),
+            path=str(path),
+            checkpoints=sorted(checkpoints, key=lambda c: c.iteration, reverse=True),
+            tags=sorted(self._scalars.load(path)),
+            rewards=self.rewards(run_id),
+            agent_config=agent.read_text(encoding="utf-8") if agent.is_file() else "",
+        )
+
+    def rewards(self, run_id: str) -> list[RewardTerm]:
+        return reward_terms(read_yaml(self.path(run_id) / "params" / "env.yaml"))
+
+    def metrics(self, run_id: str, tags: list[str], max_points: int) -> list[MetricSeries]:
+        scalars = self._scalars.load(self.path(run_id))
+        result = []
+        for tag in tags:
+            if tag in scalars:
+                steps, values = downsample(scalars[tag], max_points)
+                result.append(
+                    MetricSeries(tag=tag, steps=steps, values=[_finite(v) for v in values])
+                )
+        return result
+
+    def _summary(self, engine: EngineId, path: Path) -> RunSummary:
+        run_id = self.run_id(engine, path)
+        events = list(path.glob("events.out.tfevents.*"))
+        stats = [p.stat() for p in events] or [path.stat()]
+        updated = max(s.st_mtime for s in stats)
+        stamp = [updated, sum(s.st_size for s in stats) if events else 0]
+        with self._lock:
+            cached = self._cache.get(run_id)
+        if cached and cached["stamp"] == stamp:
+            facts = cached["facts"]
+        else:
+            facts = self._facts(path)
+            with self._lock:
+                self._cache[run_id] = {"stamp": stamp, "facts": facts}
+        folder = _RUN_DIR.fullmatch(path.name)
+        return RunSummary(
+            id=run_id,
+            engine=engine,
+            engine_label=ENGINE_LABELS[engine],
+            experiment=path.parent.name,
+            folder=path.name,
+            name=(folder and folder[2]) or path.name,
+            started_at=datetime.strptime(folder[1], "%Y-%m-%d_%H-%M-%S").astimezone()
+            if folder
+            else None,
+            updated_at=datetime.fromtimestamp(updated).astimezone(),
+            checkpoints=len(list(path.glob("model_*.pt"))),
+            **facts,
+        )
+
+    def _facts(self, path: Path) -> dict:
+        try:
+            task = json.loads((path / "run.json").read_text(encoding="utf-8")).get("task")
+        except (OSError, ValueError):
+            task = None  # mjlab does not write one
+        planned = read_yaml(path / "params" / "agent.yaml").get("max_iterations")
+        scalars = self._scalars.load(path)
+
+        def last(tags):
+            return next((_finite(scalars[t].values[-1]) for t in tags if t in scalars), None)
+
+        steps = [s.steps[-1] for t in REWARD_TAGS + ("Loss/value",) if (s := scalars.get(t))]
+        return {
+            "task": task if isinstance(task, str) else None,
+            "iterations_planned": planned if isinstance(planned, int) else None,
+            "iteration": max(steps) + 1 if steps else None,
+            "reward": last(REWARD_TAGS),
+            "episode_length": last(LENGTH_TAGS),
+        }
+
+    def _save_cache(self, known: set[str]) -> None:
+        with self._lock:
+            self._cache = {k: v for k, v in self._cache.items() if k in known}
+            text = json.dumps(self._cache)
+        if not self._cache_path.is_file() or self._cache_path.read_text(encoding="utf-8") != text:
+            temporary = self._cache_path.with_suffix(".tmp")
+            temporary.write_text(text, encoding="utf-8")
+            temporary.replace(self._cache_path)
