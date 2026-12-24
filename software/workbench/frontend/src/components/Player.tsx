@@ -6,6 +6,14 @@ import { passKeysOn, RobotControls } from './RobotControls';
 
 const PICTURE = '/viser/';
 
+/** The controls beside the picture replace Viser's own panel, which covers a third of it. */
+function prepare(picture: Window) {
+  const style = picture.document.createElement('style');
+  style.textContent = '.mantine-Paper-root { display: none !important }';
+  picture.document.head.append(style);
+  passKeysOn(picture);
+}
+
 /** The open 3D view, with controls when the robot takes commands. */
 export function Player({ view }: { view: View }) {
   const close = useCloseViewer();
@@ -62,7 +70,7 @@ export function Player({ view }: { view: View }) {
               title="機器人 3D 畫面"
               src={PICTURE}
               className="picture"
-              onLoad={({ currentTarget }) => robot && passKeysOn(currentTarget.contentWindow!)}
+              onLoad={({ currentTarget }) => robot && prepare(currentTarget.contentWindow!)}
             />
           </Grid.Col>
           {robot && (
