@@ -56,13 +56,13 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
 ./install-service.sh
 ```
 
-This keeps the workbench running in the background, also after a restart, and forwards port 80 of the PC's Tailscale address to it. Then open `http://<Tailscale IP>/` on any of your Tailscale devices. If `tailscale serve` is refused, run `sudo tailscale set --operator=$USER` once. `./install-service.sh --remove` undoes it.
+This keeps the workbench running in the background, also after a restart of the PC, and opens it to your Tailscale devices at `http://<Tailscale IP>:8200/`. It needs no `sudo`. `./install-service.sh --remove` undoes it. To try it without the service, run `./start.sh --tailscale`.
 
-The start page lists the projects on the PC. Another project's page needs its own port forwarded, for example `tailscale serve --bg --tcp=8000 tcp://localhost:8000`.
+The start page lists the projects on the PC, from `[[projects]]` in `workbench.toml`. The workbench passes their ports on to Tailscale as well, so those programs can stay on `127.0.0.1`.
 
 ## Security
 
-There is no login. The server listens on `127.0.0.1`, and Tailscale only forwards your own devices and people you shared the PC with. **All of them can start trainings and steer the simulation.** Do not set `host` to `0.0.0.0`, which would open the page to the whole local network. Requests from other web sites and under unknown host names are refused, and the 3D picture passes through the same checks.
+There is no login. Your Tailscale devices, and people you shared the PC with in Tailscale, can start trainings and steer the simulation, **and can open the other listed projects**. Everyone else is refused, including devices on the same local network. Requests from other web sites and under unknown host names are refused too, and the 3D picture passes through the same checks.
 
 ## How it is built
 
@@ -92,6 +92,11 @@ For page development, run `./start.sh` and, in a second terminal, `npm run dev` 
 | Jobs as systemd user services, surviving a workbench restart, and stopping cleanly | Works |
 | GPU readings match `nvidia-smi` | Yes |
 | 3D view of a real mjlab checkpoint (CPU) and the 16 Dec 2026 print project (29 parts) | Works |
-| 3D view on the RTX 5090: mjlab, and Isaac Lab with Viser added from a temporary folder | Works |
+| Steering, pushes, balls and falls in Isaac Lab on the RTX 5090, with a 20,000-iteration policy | Works, at real-time speed |
+| Walking with full collision shapes compared with the walking model | No visible difference (3 runs of 8 s each) |
+| A 1024-environment training: the 3D view opened, moved on to new checkpoints, and the test ran afterwards | Works |
+| Test of the first, an early and the last checkpoint of one run | 83%, 0% and 0% falls while walking; turn error 0.26, 0.27 and 0.05 rad/s |
 | Long runs with thousands of environments | **Not run yet** |
 | Jobs continuing after you log out | **Not run yet** |
+
+Known limits: of the trunk only a plate at the back collides, so balls sink into the shell before they bounce, and a light ball at 8 m/s can pass partly through. The view runs slower than real time while other programs fill the GPU or CPU (0.63 times was seen).

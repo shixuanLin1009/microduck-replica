@@ -65,10 +65,14 @@ def test_queue_order_stop_and_cancel(client):
 
 
 def test_running_job_survives_a_backend_restart(config):
-    with TestClient(create_app(config), base_url="http://127.0.0.1") as client:
+    with TestClient(
+        create_app(config), base_url="http://127.0.0.1", client=("127.0.0.1", 5)
+    ) as client:
         job_id = create(client, name="slow", max_iterations=15)
         wait_for(client, job_id, "running")
-    with TestClient(create_app(config), base_url="http://127.0.0.1") as client:
+    with TestClient(
+        create_app(config), base_url="http://127.0.0.1", client=("127.0.0.1", 5)
+    ) as client:
         assert client.get(f"/api/jobs/{job_id}").json()["status"] == "running"
         job = wait_for(client, job_id, "completed")
         assert job["exit_code"] == 0 and job["run_id"]

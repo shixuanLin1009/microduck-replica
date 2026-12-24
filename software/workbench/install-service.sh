@@ -10,7 +10,6 @@ if [ "${1:-}" = --remove ]; then
   systemctl --user disable --now "$unit" || true
   rm -f "$file"
   systemctl --user daemon-reload
-  tailscale serve --tcp=80 off || true
   exit 0
 fi
 
@@ -20,7 +19,9 @@ cat > "$file" <<EOF
 Description=MicroDuck workbench
 
 [Service]
-ExecStart="$here/start.sh"
+# Tailscale may connect a little later than this service starts.
+ExecStartPre=/usr/bin/timeout 300 /bin/sh -c "until tailscale ip -4; do sleep 3; done"
+ExecStart="$here/start.sh" --tailscale
 Restart=on-failure
 RestartSec=5
 TimeoutStartSec=infinity
@@ -33,6 +34,4 @@ systemctl --user enable "$unit"
 systemctl --user restart "$unit"
 loginctl enable-linger || echo "Without lingering the workbench only runs while you are logged in." >&2
 
-# Only forwards connections that arrive over Tailscale; the workbench itself stays on 127.0.0.1.
-tailscale serve --bg --tcp=80 tcp://localhost:8200
-echo "Open http://$(tailscale ip -4)/ on any of your Tailscale devices."
+echo "Open http://$(tailscale ip -4):8200/ on any of your Tailscale devices, once it has started."

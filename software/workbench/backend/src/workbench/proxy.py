@@ -62,7 +62,7 @@ def make_router(find_port: Callable[[], int | None]) -> APIRouter:
                 await _relay(browser, viewer)
         except (OSError, WebSocketException):
             pass  # the view was closed
-        with contextlib.suppress(RuntimeError):  # already closed
+        with contextlib.suppress(RuntimeError, WebSocketDisconnect):  # already closed
             await browser.close()
 
     return router

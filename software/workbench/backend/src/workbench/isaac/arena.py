@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 from pickle import UnpicklingError
 
+import numpy as np
 import warp as wp
 
 # Isaac Lab's own entry points set this before other imports; it halves the kernel build time.
@@ -33,10 +34,10 @@ import isaaclab_tasks  # noqa: F401
 import torch
 from isaaclab.app import add_launcher_args, launch_simulation
 from isaaclab.assets import RigidObjectCfg
+from isaaclab.cli import load_external_tasks
 from isaaclab.envs.mdp.commands.velocity_command import UniformVelocityCommand
 from isaaclab.sim.spawners.materials import RigidBodyMaterialBaseCfg
 from isaaclab.utils.math import quat_apply_inverse, quat_apply_yaw, yaw_quat
-from isaaclab.visualizers import VisualizerCfg
 from isaaclab_rl.entrypoints.backends import cli_args_rsl_rl as cli_args
 from isaaclab_rl.entrypoints.backends.runner_rsl_rl import (
     configure_rsl_rl_env_cfg,
@@ -51,8 +52,8 @@ from isaaclab_rl.entrypoints.common import (
 )
 from isaaclab_tasks.utils import resolve_task_config, setup_preset_cli
 
-CAMERA_OFFSET = (0.6, -0.5, 0.3)
-CAMERA_TARGET_HEIGHT = 0.12
+CAMERA_OFFSET = (0.46, -0.38, 0.24)
+CAMERA_TARGET_HEIGHT = 0.14
 FALLEN_ANGLE = math.radians(70)
 SECONDS_DOWN_BEFORE_RESET = 1.5
 STATUS_INTERVAL_S = 0.25
@@ -66,6 +67,8 @@ BALLS = {
 }
 BALLS_PER_KIND = 3
 THROW_DISTANCE = 0.7
+# Of the trunk only the plate at its back collides, this far behind the body's origin.
+TRUNK_CENTRE = (-0.036, 0.0, 0.0)
 GRAVITY = 9.81
 
 # Where a push or ball comes from, as a unit vector in the robot's heading frame.
@@ -182,11 +185,12 @@ def prepare_play(env_cfg) -> None:
             )
             setattr(env_cfg.scene, f"ball_{kind}_{j}", ball)
     velocity = env_cfg.commands.base_velocity
-    velocity.marker_pos_offset = (0.0, 0.0, 0.22)
+    velocity.marker_pos_offset = (0.0, 0.0, 0.19)
     for marker in (velocity.goal_vel_visualizer_cfg, velocity.current_vel_visualizer_cfg):
-        marker.markers["arrow"].scale = (0.15, 0.08, 0.08)
-    target = (0.0, 0.0, CAMERA_TARGET_HEIGHT)
-    env_cfg.sim.visualizer_cfgs = VisualizerCfg(eye=CAMERA_OFFSET, lookat=target)
+        marker.markers["arrow"].scale = (0.4, 0.12, 0.12)
+    # ``--viz viser`` has already put the viewer into these settings, so do not replace them.
+    (view,) = env_cfg.sim.visualizer_cfgs
+    view.eye, view.lookat = CAMERA_OFFSET, (0.0, 0.0, CAMERA_TARGET_HEIGHT)
 
 
 def newest_checkpoint(folder: Path) -> Path | None:
@@ -251,7 +255,7 @@ class Player:
         self.ranges = env.unwrapped.cfg.commands.base_velocity.ranges
         self.auto = True
         self.auto_time = 0.0
-        self.push_left = 0.0
+        self.push_steps = 0
         self.down_for = 0.0
         self.falls = 0
         self.next_ball = dict.fromkeys(BALLS, 0)
@@ -268,9 +272,9 @@ class Player:
         visualizer = env.unwrapped.sim.visualizers[0]
         visualizer._pending_camera_pose = None  # it would point at the start, not at the robot
         self.server = visualizer._viewer.server
-        self.position = self._position()
-        self.camera_at = self.position
-        self.server.on_client_connect(self._place_camera)
+        self.server.gui.configure_theme(control_layout="collapsible", show_share_button=False)
+        self.camera_at = self._target()
+        self.opened: dict[int, float] = {}  # when each viewer connected
 
     def load(self, checkpoint: Path) -> None:
         self.runner.load(str(checkpoint), map_location=self.runner.device)
@@ -280,29 +284,36 @@ class Player:
 
     # Camera -----------------------------------------------------------------------------------
 
-    def _position(self) -> tuple[float, ...]:
-        return tuple(self.robot.asset.data.root_link_pos_w.torch[0].tolist())
-
-    def _place_camera(self, client) -> None:
-        x, y, z = self.position
-        ground = z - 0.125
-        eye = (x + CAMERA_OFFSET[0], y + CAMERA_OFFSET[1], ground + CAMERA_OFFSET[2])
-        with contextlib.suppress(AssertionError):  # the client has not reported its camera yet
-            client.camera.position = eye
-            client.camera.look_at = (x, y, ground + CAMERA_TARGET_HEIGHT)
+    def _target(self) -> np.ndarray:
+        """The point to look at. Its height is fixed, because the body bobs up and down."""
+        target = self.robot.asset.data.root_link_pos_w.torch[0].cpu().numpy().astype(float)
+        target[2] = CAMERA_TARGET_HEIGHT
+        return target
 
     def _follow(self) -> None:
-        self.position = self._position()
-        move = [now - before for now, before in zip(self.position, self.camera_at, strict=True)]
-        move[2] = 0.0  # the body bobs up and down
-        if math.hypot(*move) < 0.03:
-            return
-        self.camera_at = self.position
-        if not self.camera_follows:
-            return
-        for client in self.server.get_clients().values():
-            with contextlib.suppress(AssertionError):
-                client.camera.position = client.camera.position + torch.tensor(move).numpy()
+        """Move each viewer along with the robot, from the direction that viewer chose.
+
+        Only that direction is read back: a browser reports its position late, so adding each
+        step to the reported position would leave the robot behind.
+        """
+        target = self._target()
+        moved = np.linalg.norm(target - self.camera_at) > 0.03
+        if moved:
+            self.camera_at = target
+        clients = self.server.get_clients()
+        # A new page also reports its own first view for a moment, so insist for a second.
+        now = time.monotonic()
+        self.opened = {key: self.opened.get(key, now) for key in clients}
+        for key, client in clients.items():
+            camera = client.camera
+            if now - self.opened[key] < 1.0:
+                offset = np.array(CAMERA_OFFSET) - (0.0, 0.0, CAMERA_TARGET_HEIGHT)
+            elif moved and self.camera_follows:
+                offset = camera.position - camera.look_at
+            else:
+                continue
+            camera.position = target + offset
+            camera.look_at = target
 
     # Messages ---------------------------------------------------------------------------------
 
@@ -329,7 +340,7 @@ class Player:
             case "push":
                 force = -message["force"] * self.robot.from_side(message["side"])
                 self.robot.push(force, torch.zeros(1, dtype=torch.int32, device=self.robot.device))
-                self.push_left = message["seconds"]
+                self.push_steps = max(1, round(message["seconds"] / self.dt))
                 self._show_push(force[0])
             case "throw":
                 self._throw(message["ball"], message["side"], message["speed"])
@@ -338,8 +349,7 @@ class Player:
             case "camera":
                 self.camera_follows = message["follow"]
                 if self.camera_follows:
-                    for client in self.server.get_clients().values():
-                        self._place_camera(client)
+                    self.opened.clear()  # start again from the first view
 
     def _walk(self, *velocity: float) -> None:
         self.robot.command.target[:] = torch.tensor(velocity, device=self.robot.device)
@@ -347,7 +357,8 @@ class Player:
     def _show_push(self, force: torch.Tensor) -> None:
         """A red line ending at the body, on the side the push comes from."""
         end = self.robot.asset.data.root_link_pos_w.torch[0]
-        points = torch.stack((end - 0.04 * force, end)).cpu().numpy()[None]
+        start = end - (0.1 / force.norm() + 0.03) * force  # long enough to stick out of the body
+        points = torch.stack((start, end)).cpu().numpy()[None]
         self.push_line = self.server.scene.add_line_segments(
             "/workbench/push", points=points, colors=(230, 40, 40), line_width=6.0
         )
@@ -360,6 +371,9 @@ class Player:
         index = self.next_ball[kind]
         self.next_ball[kind] = (index + 1) % BALLS_PER_KIND
         ball = self.env.unwrapped.scene[f"ball_{kind}_{index}"]
+        data = self.robot.asset.data
+        centre = torch.tensor([TRUNK_CENTRE], device=self.robot.device)
+        target = data.root_link_pos_w.torch + quat_apply_yaw(data.root_link_quat_w.torch, centre)
         start = THROW_DISTANCE * self.robot.from_side(side)
         start[:, 2] += 0.05
         flight = THROW_DISTANCE / speed
@@ -367,7 +381,7 @@ class Player:
         velocity[:, :3] = -start / flight
         velocity[:, 2] += 0.5 * GRAVITY * flight
         pose = torch.zeros(1, 7, device=self.robot.device)
-        pose[:, :3] = self.robot.asset.data.root_link_pos_w.torch + start
+        pose[:, :3] = target + start
         pose[:, 6] = 1.0  # quaternion x, y, z, w
         ball.write_root_pose_to_sim_index(root_pose=pose)
         ball.write_root_velocity_to_sim_index(root_velocity=velocity)
@@ -390,9 +404,9 @@ class Player:
             self._auto_walk()
         obs, _, dones, _ = self.env.step(self.policy(obs))
         self.policy.reset(dones)
-        if self.push_left > 0:
-            self.push_left -= self.dt
-            if self.push_left <= 0:
+        if self.push_steps:
+            self.push_steps -= 1
+            if not self.push_steps:
                 self._release()
         if bool(self.robot.fallen()[0]):
             self.falls += self.down_for == 0
@@ -400,8 +414,8 @@ class Player:
         else:
             self.down_for = 0.0
         if self.reset_wanted or self.down_for > SECONDS_DOWN_BEFORE_RESET:
-            if self.push_left > 0:
-                self.push_left = 0.0
+            if self.push_steps:
+                self.push_steps = 0
                 self._release()
             obs, _ = self.env.reset()
             self.policy.reset(torch.ones_like(dones))
@@ -531,6 +545,7 @@ def score(env, policy) -> dict:
 
 def main() -> None:
     args = parse_args()
+    load_external_tasks()  # the MicroDuck tasks; Isaac Lab's own commands do this too
     checkpoint = newest_checkpoint(args.follow) if args.follow else Path(args.checkpoint)
     if checkpoint is None:
         sys.exit(f"No checkpoint in {args.follow} yet")

@@ -1,7 +1,7 @@
 """HTTP interface. ``/api/docs`` lists every endpoint."""
 
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated
@@ -11,10 +11,10 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
+from .access import AccessMiddleware, forward
 from .config import WORKBENCH_DIR, Config
 from .engines import ENGINE_LABELS, EngineId, SettingsError, TrainSettings, engine_problem
 from .engines import engine_config as get_engine_config
-from .hosts import KnownHostsMiddleware
 from .jobs import JobQueue, JobView, LogChunk
 from .launcher import make_launcher
 from .models import ModelDetail, ModelError, ModelFile, ModelLibrary
@@ -51,7 +51,8 @@ class RewardDefaults(BaseModel):
     terms: list[RewardTerm]
 
 
-def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
+def create_app(config: Config, frontend: Path = FRONTEND, tailscale: str | None = None) -> FastAPI:
+    """``tailscale`` is the address on which the other projects' pages are passed on."""
     config.server.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     runs = RunLibrary(config)
     launcher = make_launcher(config.server.launcher)
@@ -63,7 +64,11 @@ def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         jobs.start()
-        yield
+        async with AsyncExitStack() as stack:
+            if tailscale:
+                for project in config.projects:
+                    await stack.enter_async_context(forward(tailscale, project.port))
+            yield
         jobs.close()
 
     app = FastAPI(
@@ -85,7 +90,7 @@ def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
         return await call_next(request)
 
     hosts = {"127.0.0.1", "localhost", config.server.host, *config.server.allowed_hosts}
-    app.add_middleware(KnownHostsMiddleware, hosts=hosts)
+    app.add_middleware(AccessMiddleware, hosts=hosts)
 
     @app.exception_handler(ModelError)
     @app.exception_handler(SettingsError)

@@ -137,6 +137,7 @@ try {
   await page.getByRole('checkbox', { name: /baseline_smoke/ }).check();
   await page.getByRole('link', { name: '比較 2 筆' }).click();
   await page.getByText('最後的數值').waitFor();
+  await page.locator('canvas').nth(1).waitFor();
   assert.equal(await page.locator('canvas').count(), 2);
   await shot('compare-small');
 

@@ -32,7 +32,9 @@ def config(tmp_path) -> Config:
 
 @pytest.fixture
 def client(config):
-    with TestClient(create_app(config), base_url="http://127.0.0.1:8200") as client:
+    with TestClient(
+        create_app(config), base_url="http://127.0.0.1:8200", client=("127.0.0.1", 5)
+    ) as client:
         yield client
         client.post("/api/viewer/close")
 
