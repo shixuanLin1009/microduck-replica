@@ -2,7 +2,6 @@
 
 import json
 import logging
-import os
 import re
 import threading
 from datetime import UTC, datetime
@@ -23,7 +22,7 @@ from .engines import (
     engine_problem,
     run_name,
 )
-from .launcher import Launcher
+from .launcher import Launcher, write_spec
 from .runs import RunLibrary
 
 log = logging.getLogger(__name__)
@@ -179,43 +178,18 @@ class JobQueue:
                 self._config, settings, run_name(settings, job.id), self._checkpoint(settings)
             )
             folder = self._dir(job.id)
-            folder.mkdir(parents=True, exist_ok=True)
-            spec = {
-                "argv": argv,
-                "cwd": str(engine_config(self._config, settings.engine).root),
-                "env": self._environment() | extra_env,
-            }
-            path = folder / "spec.json"
-            path.touch(mode=0o600)
-            path.write_text(json.dumps(spec), encoding="utf-8")
-            job.handle = self._launcher.start(job.id, folder)
+            write_spec(folder, argv, engine_config(self._config, settings.engine).root, extra_env)
+            job.handle = self._launcher.start(str(job.id), folder)
             job.status = "running"
         except (OSError, SettingsError) as error:
             job.status, job.error, job.ended_at = "failed", str(error), _now()
 
-    @staticmethod
-    def _environment() -> dict[str, str]:
-        # The backend's own virtual environment, and a ROS setup's PYTHONPATH, must not leak in.
-        dropped = {"PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"}
-        env = {key: value for key, value in os.environ.items() if key not in dropped}
-        home = Path.home()
-        tools = [str(home / ".local" / "bin"), str(home / ".cargo" / "bin")]
-        env["PATH"] = os.pathsep.join([env.get("PATH", os.defpath), *tools])
-        env["PYTHONUNBUFFERED"] = "1"
-        return env
-
     def _checkpoint(self, settings: TrainSettings) -> Path | None:
         if settings.checkpoint is None:
             return None
-        try:
-            path = self._runs.path(settings.checkpoint.run_id) / settings.checkpoint.file
-        except KeyError:
-            raise SettingsError("找不到要接續的訓練紀錄") from None
-        if not path.is_file():
-            raise SettingsError(f"找不到檢查點 {settings.checkpoint.file}")
         if not settings.checkpoint.run_id.startswith(f"{settings.engine}~"):
             raise SettingsError("檢查點必須來自同一套訓練引擎")
-        return path
+        return self._runs.checkpoint(settings.checkpoint)
 
     def _dir(self, job_id: int) -> Path:
         return self._jobs_dir / str(job_id)

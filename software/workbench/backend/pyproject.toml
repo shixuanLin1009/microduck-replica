@@ -16,6 +16,10 @@ dependencies = [
     "pyyaml>=6,<7",
     # Only its event-file protobuf definitions are used.
     "tensorboard>=2.20,<3",
+    "trimesh>=5,<6",
+    "numpy>=2",
+    "lxml>=5",
+    "networkx>=3",
 ]
 
 [project.scripts]

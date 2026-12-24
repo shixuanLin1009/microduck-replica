@@ -128,3 +128,18 @@ def _mjlab_args(s: TrainSettings, name: str, checkpoint: Path | None) -> list[st
         args += ["--agent.load-run", f"^{re.escape(checkpoint.parent.name)}$"]
         args += ["--agent.load-checkpoint", f"^{re.escape(checkpoint.name)}$"]
     return args
+
+
+def build_play_command(
+    config: Config, engine: EngineId, task: str, checkpoint: Path, num_envs: int
+) -> list[str]:
+    cfg = engine_config(config, engine)
+    if task not in cfg.tasks:
+        raise SettingsError(f"設定檔裡沒有這個任務：{task}")
+    if engine == "isaaclab":
+        args = ["--task", task, "--rl_library", "rsl_rl", "--checkpoint", str(checkpoint)]
+        args += ["--num_envs", str(num_envs), "--viz", "viser"]
+    else:
+        args = [task, "--checkpoint-file", str(checkpoint)]
+        args += ["--num-envs", str(num_envs), "--viewer", "viser"]
+    return [*cfg.play_command, *args]

@@ -9,6 +9,7 @@ from workbench.app import create_app
 from workbench.config import Config
 
 FAKE = Path(__file__).with_name("fake_train.py")
+FAKE_PLAY = Path(__file__).with_name("fake_play.py")
 ISAAC_TASK = "Replica-Velocity-Flat-MicroDuck-HD1910"
 MJLAB_TASK = "Mjlab-Velocity-Flat-MicroDuck-HD1910"
 
@@ -21,9 +22,12 @@ def config(tmp_path) -> Config:
         engines[engine] = {
             "root": tmp_path / engine,
             "command": [sys.executable, str(FAKE), engine],
+            "play_command": [sys.executable, str(FAKE_PLAY)],
         }
     server = {"state_dir": tmp_path / "state", "launcher": "process"}
-    return Config.model_validate({"server": server, "engines": engines}).resolved()
+    return Config.model_validate(
+        {"server": server, "engines": engines, "models": {"folders": [tmp_path / "cad"]}}
+    ).resolved()
 
 
 @pytest.fixture

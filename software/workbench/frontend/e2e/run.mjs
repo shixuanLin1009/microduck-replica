@@ -18,18 +18,32 @@ mkdirSync(isaac, { recursive: true });
 mkdirSync(join(work, 'mjlab'));
 const python = join(backend, '.venv/bin/python');
 const fake = join(backend, 'tests/fake_train.py');
+const fakePlay = join(backend, 'tests/fake_play.py');
 const engine = (id, root) =>
-  `[engines.${id}]\nroot = ${JSON.stringify(root)}\ncommand = ${JSON.stringify([python, fake, id])}\n`;
+  `[engines.${id}]\nroot = ${JSON.stringify(root)}\ncommand = ${JSON.stringify([python, fake, id])}\n` +
+  `play_command = ${JSON.stringify([python, fakePlay])}\n`;
+const cad = join(work, 'cad');
+mkdirSync(cad);
+const corners = ['0 0 0', '40 0 0', '0 40 0', '0 0 40'];
+const facets = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]].map(
+  (f) => `facet normal 0 0 0\nouter loop\n${f.map((i) => `vertex ${corners[i]}\n`).join('')}endloop\nendfacet`,
+);
+writeFileSync(join(cad, 'wedge.stl'), `solid wedge\n${facets.join('\n')}\nendsolid wedge\n`);
 const config = join(work, 'workbench.toml');
 writeFileSync(
   config,
   `[server]\nport = ${PORT}\nlauncher = "process"\nstate_dir = ${JSON.stringify(join(work, 'state'))}\n` +
     engine('isaaclab', isaac) +
-    engine('mjlab', join(work, 'mjlab')),
+    engine('mjlab', join(work, 'mjlab')) +
+    `[models]\nfolders = [${JSON.stringify(cad)}]\n`,
 );
 
 const server = spawn(python, ['-m', 'workbench.main', '--config', config], { stdio: 'inherit' });
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM,
+  // The parts page needs WebGL, also on a machine without a GPU.
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+});
 const problems = [];
 try {
   for (let i = 0; ; i++) {
@@ -42,6 +56,7 @@ try {
     deviceScaleFactor: 2,
     locale: 'zh-TW',
   });
+  page.setDefaultTimeout(15_000);
   page.on('pageerror', (error) => problems.push(error.message));
   page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
   const shot = async (name) => {
@@ -108,6 +123,26 @@ try {
   await page.getByRole('link', { name: '從這裡接續' }).first().click();
   await page.getByText('從 model_4.pt 接續').waitFor();
 
+  // Watch a checkpoint in 3D, then close it.
+  await page.goBack();
+  await page.getByRole('tab', { name: /檢查點/ }).click();
+  await page.getByRole('link', { name: '看 3D 動作' }).first().click();
+  await page.getByRole('button', { name: '開啟 3D' }).click();
+  await page.frameLocator('iframe').getByText('fake viewer').waitFor();
+  await page.getByRole('button', { name: '關閉' }).click();
+  await page.locator('iframe').waitFor({ state: 'detached' });
+
+  // Measure a part between two clicks.
+  await page.goto(`${URL}/parts`);
+  await page.getByText('40.0 × 40.0 × 40.0 mm・4 個三角形').waitFor();
+  await page.waitForTimeout(1500);
+  const { x, y, width, height } = await page.locator('canvas').boundingBox();
+  await page.mouse.click(x + width / 2 - 60, y + height / 2 + 20);
+  await page.getByText('再點第二個點').waitFor();
+  await page.mouse.click(x + width / 2 - 20, y + height / 2 + 60);
+  await shot('wedge');
+  await page.getByText(/兩點距離 \d+\.\d+ mm/).waitFor();
+
   if (process.env.ISAAC_ROOT) {
     await page.goto(`${URL}/runs`);
     await page.getByRole('link', { name: /mjlab_20000/ }).waitFor();
@@ -127,7 +162,7 @@ try {
   }
 
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ['/', '/new', '/runs', '/jobs/2']) {
+  for (const path of ['/', '/new', '/runs', '/jobs/2', '/viewer', '/parts']) {
     await page.goto(URL + path);
     await page.waitForTimeout(800);
     const overflow = await page.evaluate(

@@ -15,6 +15,7 @@ launcher = "auto"
 [engines.isaaclab]
 root = "~/IsaacLab-3.1"
 command = ["uv", "run", "--no-sync", "isaaclab", "train"]
+play_command = ["uv", "run", "--no-sync", "isaaclab", "play"]
 tasks = [
   "Replica-Velocity-Flat-MicroDuck-HD1910FT",
   "Replica-Velocity-Flat-MicroDuck-HD1910",
@@ -25,7 +26,12 @@ tasks = [
 # Relative paths start at the repository root.
 root = "software/training"
 command = ["uv", "run", "--frozen", "--no-sync", "train"]
+play_command = ["uv", "run", "--frozen", "--no-sync", "play"]
 tasks = [
   "Mjlab-Velocity-Flat-MicroDuck-HD1910",
   "Mjlab-Velocity-Rough-MicroDuck-HD1910",
 ]
+
+[models]
+# Searched for .3mf and .stl files, including subfolders. Files are only read.
+folders = ["../microduck-replica-cad"]

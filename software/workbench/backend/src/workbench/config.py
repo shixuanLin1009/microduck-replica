@@ -25,6 +25,7 @@ class ServerConfig(_Section):
 class EngineConfig(_Section):
     root: Path
     command: list[str]
+    play_command: list[str]
     tasks: list[str]
 
     @property
@@ -36,6 +37,7 @@ class EngineConfig(_Section):
 class IsaacLabConfig(EngineConfig):
     root: Path = Path("~/IsaacLab-3.1")
     command: list[str] = ["uv", "run", "--no-sync", "isaaclab", "train"]
+    play_command: list[str] = ["uv", "run", "--no-sync", "isaaclab", "play"]
     tasks: list[str] = [
         "Replica-Velocity-Flat-MicroDuck-HD1910FT",
         "Replica-Velocity-Flat-MicroDuck-HD1910",
@@ -46,6 +48,7 @@ class IsaacLabConfig(EngineConfig):
 class MjlabConfig(EngineConfig):
     root: Path = Path("software/training")
     command: list[str] = ["uv", "run", "--frozen", "--no-sync", "train"]
+    play_command: list[str] = ["uv", "run", "--frozen", "--no-sync", "play"]
     tasks: list[str] = [
         "Mjlab-Velocity-Flat-MicroDuck-HD1910",
         "Mjlab-Velocity-Rough-MicroDuck-HD1910",
@@ -57,18 +60,29 @@ class EnginesConfig(_Section):
     mjlab: MjlabConfig = Field(default_factory=MjlabConfig)
 
 
+class ModelsConfig(_Section):
+    # Searched for .3mf and .stl files, including subfolders.
+    folders: list[Path] = [Path("../microduck-replica-cad")]
+
+
 class Config(_Section):
     server: ServerConfig = Field(default_factory=ServerConfig)
     engines: EnginesConfig = Field(default_factory=EnginesConfig)
+    models: ModelsConfig = Field(default_factory=ModelsConfig)
 
     def resolved(self) -> "Config":
         """Expand ``~`` and make relative paths start at the repository root."""
+
+        def absolute(path: Path) -> Path:
+            return (REPO_ROOT / path.expanduser()).resolve()
+
         for section, name in (
             (self.server, "state_dir"),
             (self.engines.isaaclab, "root"),
             (self.engines.mjlab, "root"),
         ):
-            setattr(section, name, (REPO_ROOT / getattr(section, name).expanduser()).resolve())
+            setattr(section, name, absolute(getattr(section, name)))
+        self.models.folders = [absolute(folder) for folder in self.models.folders]
         return self
 
 

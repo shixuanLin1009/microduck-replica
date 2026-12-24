@@ -1,5 +1,6 @@
 """Starts jobs so that they outlive the backend, and stops them again."""
 
+import json
 import os
 import signal
 import subprocess
@@ -17,13 +18,33 @@ STOP_TIMEOUT_S = 30
 class Launcher(Protocol):
     name: str
 
-    def start(self, job_id: int, job_dir: Path) -> str:
+    def start(self, name: str, job_dir: Path) -> str:
         """Start the job and return a handle that stays valid after a backend restart."""
 
     def alive(self, handle: str) -> bool: ...
 
     def stop(self, handle: str) -> None:
         """Ask the job to stop, and kill it if it has not stopped after STOP_TIMEOUT_S."""
+
+
+def job_environment() -> dict[str, str]:
+    # The backend's own virtual environment, and a ROS setup's PYTHONPATH, must not leak in.
+    dropped = {"PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"}
+    env = {key: value for key, value in os.environ.items() if key not in dropped}
+    home = Path.home()
+    tools = [str(home / ".local" / "bin"), str(home / ".cargo" / "bin")]
+    env["PATH"] = os.pathsep.join([env.get("PATH", os.defpath), *tools])
+    env["PYTHONUNBUFFERED"] = "1"
+    return env
+
+
+def write_spec(job_dir: Path, argv: list[str], cwd: Path, extra_env: dict[str, str]) -> None:
+    """Tell the wrapper what to run."""
+    job_dir.mkdir(parents=True, exist_ok=True)
+    spec = {"argv": argv, "cwd": str(cwd), "env": job_environment() | extra_env}
+    path = job_dir / "spec.json"
+    path.touch(mode=0o600)
+    path.write_text(json.dumps(spec), encoding="utf-8")
 
 
 def _wrapper_command(job_dir: Path) -> list[str]:
@@ -48,10 +69,10 @@ class SystemdLauncher:
             return False
         return result.returncode == 0
 
-    def start(self, job_id: int, job_dir: Path) -> str:
-        unit = f"microduck-workbench-{job_id}-{int(time.time())}.service"
+    def start(self, name: str, job_dir: Path) -> str:
+        unit = f"microduck-workbench-{name}-{int(time.time())}.service"
         command = ["systemd-run", "--user", "--collect", "--quiet", f"--unit={unit}"]
-        command += [f"--description=Microduck workbench job {job_id}"]
+        command += [f"--description=Microduck workbench {name}"]
         for prop in ("Type=exec", "KillSignal=SIGINT", f"TimeoutStopSec={STOP_TIMEOUT_S}"):
             command.append(f"--property={prop}")
         result = subprocess.run(
@@ -94,7 +115,7 @@ class ProcessLauncher:
     def __init__(self) -> None:
         self._kill_at: dict[str, float] = {}
 
-    def start(self, job_id: int, job_dir: Path) -> str:
+    def start(self, name: str, job_dir: Path) -> str:
         process = subprocess.Popen(
             _wrapper_command(job_dir),
             stdin=subprocess.DEVNULL,

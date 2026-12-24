@@ -5,7 +5,7 @@ import './app.css';
 import { createTheme, MantineProvider } from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { StrictMode } from 'react';
+import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router';
 
@@ -16,6 +16,10 @@ import { JobPage } from './pages/JobPage';
 import { NewJobPage } from './pages/NewJobPage';
 import { RunPage } from './pages/RunPage';
 import { RunsPage } from './pages/RunsPage';
+import { ViewerPage } from './pages/ViewerPage';
+
+// The 3D library is large, so only this page loads it.
+const PartsPage = lazy(() => import('./pages/PartsPage'));
 
 const theme = createTheme({
   primaryColor: 'blue',
@@ -37,6 +41,15 @@ createRoot(document.getElementById('root')!).render(
               <Route path="runs" element={<RunsPage />} />
               <Route path="runs/:runId" element={<RunPage />} />
               <Route path="compare" element={<ComparePage />} />
+              <Route path="viewer" element={<ViewerPage />} />
+              <Route
+                path="parts"
+                element={
+                  <Suspense>
+                    <PartsPage />
+                  </Suspense>
+                }
+              />
               <Route path="jobs/:jobId" element={<JobPage />} />
             </Route>
           </Routes>

@@ -8,7 +8,7 @@ from typing import Annotated
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -17,8 +17,10 @@ from .engines import ENGINE_LABELS, EngineId, SettingsError, TrainSettings, engi
 from .engines import engine_config as get_engine_config
 from .jobs import JobQueue, JobView, LogChunk
 from .launcher import make_launcher
+from .models import ModelDetail, ModelError, ModelFile, ModelLibrary
 from .runs import MetricSeries, RewardTerm, RunDetail, RunLibrary, RunSummary
 from .system import SystemStatus, read_system
+from .viewer import Viewer, ViewerSettings, ViewerView
 
 FRONTEND = WORKBENCH_DIR / "frontend" / "dist"
 
@@ -43,7 +45,10 @@ class RewardDefaults(BaseModel):
 def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
     config.server.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     runs = RunLibrary(config)
-    jobs = JobQueue(config, runs, make_launcher(config.server.launcher))
+    launcher = make_launcher(config.server.launcher)
+    jobs = JobQueue(config, runs, launcher)
+    viewer = Viewer(config, runs, launcher)
+    models = ModelLibrary(config)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -72,8 +77,9 @@ def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
     hosts = {"127.0.0.1", "localhost", config.server.host, *config.server.allowed_hosts}
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=sorted(hosts - {"0.0.0.0", "*"}))
 
+    @app.exception_handler(ModelError)
     @app.exception_handler(SettingsError)
-    async def bad_settings(_request: Request, error: SettingsError):
+    async def bad_settings(_request: Request, error: ValueError):
         return JSONResponse({"detail": str(error)}, status_code=422)
 
     @app.exception_handler(KeyError)
@@ -154,6 +160,31 @@ def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
                     terms=terms,
                 )
         return RewardDefaults(run_id=None, run_name=None, run_started_at=None, terms=[])
+
+    @app.get("/api/viewer")
+    def get_viewer() -> ViewerView | None:
+        return viewer.view()
+
+    @app.post("/api/viewer", status_code=201)
+    def open_viewer(settings: ViewerSettings) -> ViewerView:
+        """Open a checkpoint in 3D. A viewer that is already open is closed first."""
+        return viewer.open(settings)
+
+    @app.post("/api/viewer/close", status_code=204)
+    def close_viewer() -> None:
+        viewer.close()
+
+    @app.get("/api/models")
+    def list_models() -> list[ModelFile]:
+        return models.files()
+
+    @app.get("/api/models/{file_id}")
+    def get_model(file_id: str) -> ModelDetail:
+        return models.detail(file_id)
+
+    @app.get("/api/models/{file_id}/parts/{index}.stl", response_class=Response)
+    def part_stl(file_id: str, index: int) -> Response:
+        return Response(models.stl(file_id, index), media_type="model/stl")
 
     @app.get("/{path:path}", include_in_schema=False)
     def page(path: str) -> FileResponse:

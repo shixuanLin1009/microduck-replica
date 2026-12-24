@@ -11,7 +11,7 @@ import yaml
 from pydantic import BaseModel
 
 from .config import Config
-from .engines import ENGINE_LABELS, EngineId, engine_config
+from .engines import ENGINE_LABELS, CheckpointRef, EngineId, SettingsError, engine_config
 from .events import ScalarStore, downsample
 
 REWARD_TAGS = ("Training/mean_reward", "Train/mean_reward")
@@ -127,6 +127,15 @@ class RunLibrary:
         path = engine_config(self._config, match[1]).log_root / match[2] / match[3]
         if not (path / "params").is_dir():
             raise KeyError(run_id)
+        return path
+
+    def checkpoint(self, ref: CheckpointRef) -> Path:
+        try:
+            path = self.path(ref.run_id) / ref.file
+        except KeyError:
+            raise SettingsError("找不到這個檢查點的訓練紀錄") from None
+        if not path.is_file():
+            raise SettingsError(f"找不到檢查點 {ref.file}")
         return path
 
     def folders(self) -> list[tuple[EngineId, Path]]:

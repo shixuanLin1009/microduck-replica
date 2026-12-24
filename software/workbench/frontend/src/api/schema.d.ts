@@ -175,6 +175,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/viewer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Viewer */
+        get: operations["get_viewer_api_viewer_get"];
+        put?: never;
+        /**
+         * Open Viewer
+         * @description Open a checkpoint in 3D. A viewer that is already open is closed first.
+         */
+        post: operations["open_viewer_api_viewer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/viewer/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close Viewer */
+        post: operations["close_viewer_api_viewer_close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Models */
+        get: operations["list_models_api_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/models/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Model */
+        get: operations["get_model_api_models__file_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/models/{file_id}/parts/{index}.stl": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Part Stl */
+        get: operations["part_stl_api_models__file_id__parts__index__stl_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -287,6 +376,44 @@ export interface components {
             steps: number[];
             /** Values */
             values: (number | null)[];
+        };
+        /** ModelDetail */
+        ModelDetail: {
+            file: components["schemas"]["ModelFile"];
+            /** Parts */
+            parts: components["schemas"]["Part"][];
+        };
+        /** ModelFile */
+        ModelFile: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Folder */
+            folder: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Modified At */
+            modified_at: number;
+        };
+        /** Part */
+        Part: {
+            /** Index */
+            index: number;
+            /** Name */
+            name: string;
+            /** Plate */
+            plate: string | null;
+            /** Copies */
+            copies: number;
+            /** Size Mm */
+            size_mm: number[];
+            /** Triangles */
+            triangles: number;
+            /** Closed */
+            closed: boolean;
+            /** Volume Cm3 */
+            volume_cm3: number | null;
         };
         /**
          * RewardDefaults
@@ -436,6 +563,35 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** ViewerSettings */
+        ViewerSettings: {
+            checkpoint: components["schemas"]["CheckpointRef"];
+            /** Task */
+            task: string;
+            /**
+             * Num Envs
+             * @default 1
+             */
+            num_envs: number;
+        };
+        /** ViewerView */
+        ViewerView: {
+            settings: components["schemas"]["ViewerSettings"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "starting" | "ready" | "failed";
+            /** Port */
+            port: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Log */
+            log: string;
         };
     };
     responses: never;
@@ -739,6 +895,158 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RewardDefaults"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_viewer_api_viewer_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViewerView"] | null;
+                };
+            };
+        };
+    };
+    open_viewer_api_viewer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViewerSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViewerView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_viewer_api_viewer_close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_models_api_models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelFile"][];
+                };
+            };
+        };
+    };
+    get_model_api_models__file_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    part_stl_api_models__file_id__parts__index__stl_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -75,7 +75,15 @@ function RunTabs({ detail, live }: { detail: Schemas['RunDetail']; live: boolean
                 <Table.Td>{checkpoint.file}</Table.Td>
                 <Table.Td className="numeric">{checkpoint.iteration.toLocaleString('en-US')}</Table.Td>
                 <Table.Td className="numeric">{(checkpoint.size_bytes / 1e6).toFixed(1)} MB</Table.Td>
-                <Table.Td>
+                <Table.Td className="nowrap">
+                  <Button
+                    component={Link}
+                    size="compact-xs"
+                    mr="xs"
+                    to={`/viewer?${new URLSearchParams({ run: summary.id, checkpoint: checkpoint.file })}`}
+                  >
+                    看 3D 動作
+                  </Button>
                   <Button
                     component={Link}
                     size="compact-xs"

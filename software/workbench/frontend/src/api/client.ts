@@ -112,3 +112,50 @@ export function useStopJob() {
     onSuccess: () => queries.invalidateQueries({ queryKey: ['jobs'] }),
   });
 }
+
+export type ViewerSettings = Schemas['ViewerSettings'];
+export type Part = Schemas['Part'];
+
+export const useViewer = () =>
+  useQuery({
+    queryKey: ['viewer'],
+    queryFn: async () => {
+      const { data, error } = await client.GET('/api/viewer');
+      if (error) throw new Error(errorMessage(error));
+      return data ?? null;
+    },
+    refetchInterval: 2000,
+  });
+
+export function useOpenViewer() {
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ViewerSettings) => unwrap(client.POST('/api/viewer', { body })),
+    onSettled: () => queries.invalidateQueries({ queryKey: ['viewer'] }),
+  });
+}
+
+export function useCloseViewer() {
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const { error } = await client.POST('/api/viewer/close');
+      if (error) throw new Error(errorMessage(error));
+    },
+    onSettled: () => queries.invalidateQueries({ queryKey: ['viewer'] }),
+  });
+}
+
+export const useModels = () =>
+  useQuery({ queryKey: ['models'], queryFn: () => unwrap(client.GET('/api/models')) });
+
+export const useModel = (id: string | undefined) =>
+  useQuery({
+    queryKey: ['models', id],
+    queryFn: () =>
+      unwrap(client.GET('/api/models/{file_id}', { params: { path: { file_id: id! } } })),
+    enabled: Boolean(id),
+  });
+
+export const partUrl = (fileId: string, index: number) =>
+  `/api/models/${fileId}/parts/${index}.stl`;

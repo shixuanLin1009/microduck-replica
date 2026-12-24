@@ -1,8 +1,12 @@
 # MicroDuck workbench
 
-A web page for the training jobs on your own PC. Start, queue and stop Isaac Lab and mjlab runs, watch curves and logs, compare runs, and continue from a checkpoint. It lists runs started from a terminal too.
+A web page for training and 3D work on your own PC. It never talks to a robot or drives motors.
 
-This is phase 1. Evaluation, simulation viewing and CAD editing are not in it yet. It never talks to a robot or drives motors.
+- **Train:** start, queue and stop Isaac Lab and mjlab runs, watch curves and logs, compare runs, and continue from a checkpoint. Runs started from a terminal are listed too.
+- **Watch in 3D:** open any checkpoint and see the simulated robot walk, live in the page.
+- **Printed parts:** turn, measure and download the parts in your 3MF and STL files. The files are never changed.
+
+Scored evaluation, video, ONNX export and editing parts are not in it yet.
 
 ## Start it
 
@@ -10,7 +14,7 @@ You need Linux, [uv](https://docs.astral.sh/uv/) and Node.js 22 or newer.
 
 ```bash
 cd software/workbench
-cp workbench.example.toml workbench.toml   # then check the two engine folders in it
+cp workbench.example.toml workbench.toml   # then check the folders in it
 ./start.sh
 ```
 
@@ -26,6 +30,13 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
 - Stopping a job keeps the checkpoints already saved. Progress since the last one is lost.
 - Only reward weights you change are sent. Weights that a curriculum changes during training cannot be edited here.
 
+## The 3D view
+
+- It runs the engine's own `play` program, which serves its [Viser](https://viser.studio) page on a port from 8210 up. The workbench shows that page in a frame.
+- One view is open at a time. It runs beside the training queue and shares the GPU with it, and it keeps running until you close it.
+- Viser normally listens on every network interface without a login. The workbench forces it to `127.0.0.1`, so the 3D view only works in a browser on the PC itself.
+- mjlab does not record a run's task, so for runs started in a terminal you choose it.
+
 ## Security
 
 The server listens on `127.0.0.1` and has no login. Do not set `host` to `0.0.0.0`: anyone who can reach the page can start jobs on your PC. To use it from a phone, put it behind something that checks who you are, such as Tailscale Serve, and add that host name to `allowed_hosts`.
@@ -34,8 +45,8 @@ The server listens on `127.0.0.1` and has no login. Do not set `host` to `0.0.0.
 
 | Part | Libraries |
 | --- | --- |
-| `backend/` | FastAPI, SQLModel on SQLite, psutil, TensorBoard's event format |
-| `frontend/` | React, TypeScript, Vite, Mantine, TanStack Query, ECharts |
+| `backend/` | FastAPI, SQLModel on SQLite, psutil, TensorBoard's event format, trimesh |
+| `frontend/` | React, TypeScript, Vite, Mantine, TanStack Query, ECharts, three.js through React Three Fiber |
 
 Training settings are defined once, in `backend/src/workbench/engines.py`. After changing them, run `npm run api` in `frontend/` to regenerate the TypeScript types; the build then fails wherever the page no longer matches. API documentation is at `/api/docs`.
 
@@ -57,5 +68,7 @@ For page development, run `./start.sh` and, in a second terminal, `npm run dev` 
 | Isaac Lab and mjlab training on an RTX 5090, started through the API (64 environments, 5 iterations each) | Works |
 | Jobs as systemd user services, surviving a workbench restart, and stopping cleanly | Works |
 | GPU readings match `nvidia-smi` | Yes |
+| 3D view of a real mjlab checkpoint (CPU) and the 16 Dec 2026 print project (29 parts) | Works |
+| 3D view of an Isaac Lab checkpoint | **Not run yet** |
 | Long runs with thousands of environments | **Not run yet** |
 | Jobs continuing after you log out | **Not run yet** |
