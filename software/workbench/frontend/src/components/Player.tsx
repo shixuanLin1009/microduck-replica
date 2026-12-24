@@ -9,7 +9,7 @@ const PICTURE = '/viser/';
 /** The controls beside the picture replace Viser's own panel, which covers a third of it. */
 function prepare(picture: Window) {
   const style = picture.document.createElement('style');
-  style.textContent = '.mantine-Paper-root { display: none }';
+  style.textContent = '.mantine-Paper-root { display: none !important }';
   picture.document.head.append(style);
   passKeysOn(picture);
 }
