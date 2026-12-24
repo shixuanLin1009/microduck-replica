@@ -56,7 +56,7 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
 ./install-service.sh
 ```
 
-This keeps the workbench running in the background, also after a restart of the PC, and opens it to your Tailscale devices at `http://<Tailscale IP>:8200/`. It needs no `sudo`. `./install-service.sh --remove` undoes it. To try it without the service, run `./start.sh --tailscale`.
+This keeps the workbench running in the background, also after a restart of the PC, and opens it to your Tailscale devices at `http://<Tailscale IP>:8200/`. It needs no `sudo`. `./install-service.sh --remove` removes the service; run `loginctl disable-linger` too if nothing else needs your services while you are logged out. To try it without the service, run `./start.sh --tailscale`.
 
 The start page lists the projects on the PC, from `[[projects]]` in `workbench.toml`. The workbench passes their ports on to Tailscale as well, so those programs can stay on `127.0.0.1`.
 

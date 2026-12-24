@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Keep the workbench running in the background, also after a restart of the PC, and let your
-# other Tailscale devices open it. Undo: ./install-service.sh --remove
+# other Tailscale devices open it. Remove: ./install-service.sh --remove (lingering stays on; see README).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 unit=microduck-workbench.service
