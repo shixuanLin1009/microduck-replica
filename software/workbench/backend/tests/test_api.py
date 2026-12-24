@@ -150,3 +150,4 @@ def test_large_answers_are_compressed_and_built_files_are_kept(config, tmp_path)
         assert "immutable" in script.headers["cache-control"]
         for path in ("/", "/icon.svg", "/runs/some-page"):
             assert client.get(path).headers["cache-control"] == "no-cache"
+        assert "content-encoding" not in client.get("/api/projects").headers  # too small to gain

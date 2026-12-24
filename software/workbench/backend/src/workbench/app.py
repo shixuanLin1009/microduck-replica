@@ -80,6 +80,10 @@ def create_app(config: Config, frontend: Path = FRONTEND, tailscale: str | None 
         openapi_url="/api/openapi.json",
     )
 
+    # Curves, parts and the page itself shrink to half or less, which matters over Tailscale.
+    # Added first, so it is innermost: the check below hides an answer's size from what is outside.
+    app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=4)
+
     # The page can start programs, so other web sites must not be able to use it. The host check
     # defeats DNS rebinding; the origin check defeats requests sent from another site.
     @app.middleware("http")
@@ -92,8 +96,6 @@ def create_app(config: Config, frontend: Path = FRONTEND, tailscale: str | None 
 
     hosts = {"127.0.0.1", "localhost", config.server.host, *config.server.allowed_hosts}
     app.add_middleware(AccessMiddleware, hosts=hosts)
-    # Curves, parts and the page itself shrink to a third or less, which matters over Tailscale.
-    app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=4)
 
     @app.exception_handler(ModelError)
     @app.exception_handler(SettingsError)
