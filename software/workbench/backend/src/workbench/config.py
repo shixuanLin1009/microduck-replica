@@ -29,6 +29,10 @@ class EngineConfig(_Section):
     command: list[str]
     play_command: list[str]
     tasks: list[str]
+    # The Python package that holds your own tasks. Its whole project folder is saved with each run.
+    project: str
+    # Packages of the engine that the tasks build on; only these parts are saved.
+    libraries: list[str]
 
     @property
     def log_root(self) -> Path:
@@ -46,6 +50,12 @@ class IsaacLabConfig(EngineConfig):
         "Replica-Velocity-Flat-MicroDuck-HD1910",
         "Replica-Velocity-Rough-MicroDuck-HD1910",
     ]
+    project: str = "microduck_hd1910_isaaclab"
+    libraries: list[str] = [
+        "isaaclab_tasks.contrib.microduck",
+        "isaaclab_assets.robots.microduck",
+        "isaaclab.envs.mdp",
+    ]
 
 
 class MjlabConfig(EngineConfig):
@@ -56,6 +66,8 @@ class MjlabConfig(EngineConfig):
         "Mjlab-Velocity-Flat-MicroDuck-HD1910",
         "Mjlab-Velocity-Rough-MicroDuck-HD1910",
     ]
+    project: str = "mjlab_microduck"
+    libraries: list[str] = ["mjlab.tasks.velocity", "mjlab.envs.mdp"]
 
 
 class EnginesConfig(_Section):

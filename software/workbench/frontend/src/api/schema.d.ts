@@ -158,6 +158,117 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recipe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Current Recipe
+         * @description How the code on disk now would train. Slow after a change to the code.
+         */
+        get: operations["current_recipe_api_recipe_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/recipe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Run Recipe */
+        get: operations["run_recipe_api_runs__run_id__recipe_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Run Code
+         * @description The code that was saved when the run started.
+         */
+        get: operations["run_code_api_runs__run_id__code_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/code/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Run Code File */
+        get: operations["run_code_file_api_runs__run_id__code_file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/code.zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Run Code Archive */
+        get: operations["run_code_archive_api_runs__run_id__code_zip_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Run Changes
+         * @description What changed from this run to another one, or to the code on disk now.
+         */
+        get: operations["run_changes_api_runs__run_id__changes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reward-defaults": {
         parameters: {
             query?: never;
@@ -363,6 +474,31 @@ export interface components {
             /** File */
             file: string;
         };
+        /**
+         * CodeRef
+         * @description A place in the code.
+         */
+        CodeRef: {
+            /** File */
+            file: string;
+            /** Path */
+            path: string;
+            /** Line */
+            line: number;
+            /** Own */
+            own: boolean;
+            /** Text */
+            text: string;
+        };
+        /** Comparison */
+        Comparison: {
+            /** Settings */
+            settings: components["schemas"]["SettingChange"][];
+            /** Files */
+            files: components["schemas"]["FileChange"][] | null;
+            /** Missing */
+            missing: string[];
+        };
         /** EngineInfo */
         EngineInfo: {
             /**
@@ -378,6 +514,35 @@ export interface components {
             tasks: string[];
             /** Problem */
             problem: string | null;
+        };
+        /** FileChange */
+        FileChange: {
+            /** Name */
+            name: string;
+            /** Own */
+            own: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "added" | "removed" | "changed";
+            /** Diff */
+            diff: string;
+        };
+        /** GitState */
+        GitState: {
+            /** Folder */
+            folder: string;
+            /** Commit */
+            commit: string;
+            /** Branch */
+            branch: string;
+            /** Subject */
+            subject: string;
+            /** Diff */
+            diff: string;
+            /** Untracked */
+            untracked: string[];
         };
         /** Gpu */
         Gpu: {
@@ -438,6 +603,7 @@ export interface components {
             /** Run Id */
             run_id: string | null;
         };
+        JsonValue: unknown;
         /** LogChunk */
         LogChunk: {
             /** Text */
@@ -537,6 +703,40 @@ export interface components {
             /** Fall Rate */
             fall_rate: number;
         };
+        /** Recipe */
+        Recipe: {
+            /**
+             * Engine
+             * @enum {string}
+             */
+            engine: "isaaclab" | "mjlab";
+            /** Task */
+            task: string | null;
+            /**
+             * Task Guessed
+             * @default false
+             */
+            task_guessed: boolean;
+            /** Run Id */
+            run_id: string | null;
+            /** Run Name */
+            run_name: string | null;
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "saved" | "current";
+            /** Rewards */
+            rewards: components["schemas"]["RewardTermInfo"][];
+            override: components["schemas"]["CodeRef"] | null;
+            /** Sections */
+            sections: components["schemas"]["Section"][];
+            timing: components["schemas"]["Timing"];
+            /** Agent */
+            agent: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+        };
         /** Reset */
         Reset: {
             /**
@@ -567,6 +767,40 @@ export interface components {
             weight: number;
             /** Scheduled */
             scheduled: boolean;
+        };
+        /** RewardTermInfo */
+        RewardTermInfo: {
+            /** Name */
+            name: string;
+            /** Group */
+            group?: string | null;
+            /** Mode */
+            mode?: string | null;
+            /** Params */
+            params: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Stages
+             * @default []
+             */
+            stages: components["schemas"]["Stage"][];
+            /** Function */
+            function: string | null;
+            code: components["schemas"]["CodeRef"] | null;
+            /** Settings */
+            settings: components["schemas"]["SettingRef"][];
+            /** Weight */
+            weight: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "reward" | "penalty" | "off";
+            /** Negative Function */
+            negative_function: boolean;
+            /** Contribution */
+            contribution: number | null;
         };
         /** RobotStatus */
         RobotStatus: {
@@ -642,6 +876,19 @@ export interface components {
             /** Checkpoints */
             checkpoints: number;
         };
+        /** SavedFile */
+        SavedFile: {
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+            /** Own */
+            own: boolean;
+            /** Module */
+            module: string | null;
+            /** Size Bytes */
+            size_bytes: number;
+        };
         /** ScoreResult */
         ScoreResult: {
             /** Robots Per Test */
@@ -690,6 +937,82 @@ export interface components {
             /** Log */
             log: string;
         };
+        /** Section */
+        Section: {
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "commands" | "observations" | "actions" | "terminations" | "curriculum" | "events";
+            /** Terms */
+            terms: components["schemas"]["Term"][];
+            override: components["schemas"]["CodeRef"] | null;
+        };
+        /** SettingChange */
+        SettingChange: {
+            /** Name */
+            name: string;
+            before: components["schemas"]["JsonValue"];
+            after: components["schemas"]["JsonValue"];
+        };
+        /** SettingRef */
+        SettingRef: {
+            /** File */
+            file: string;
+            /** Path */
+            path: string;
+            /** Line */
+            line: number;
+            /** Own */
+            own: boolean;
+            /** Text */
+            text: string;
+            /** Sets Weight */
+            sets_weight: boolean;
+        };
+        /** Snapshot */
+        Snapshot: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Before Start */
+            before_start: boolean;
+            /** Seconds After Start */
+            seconds_after_start: number | null;
+            /** Changed Since Start */
+            changed_since_start: string[];
+            /** Command */
+            command: string[];
+            /** Environment */
+            environment: {
+                [key: string]: string;
+            };
+            /** Files */
+            files: components["schemas"]["SavedFile"][];
+            /** Git */
+            git: components["schemas"]["GitState"][];
+            /** Packages */
+            packages: string[];
+        };
+        /** SnapshotView */
+        SnapshotView: {
+            snapshot: components["schemas"]["Snapshot"] | null;
+            /** Engine Diffs */
+            engine_diffs: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * Stage
+         * @description From this training iteration on, a value applies.
+         */
+        Stage: {
+            /** Iteration */
+            iteration: number;
+            value: components["schemas"]["JsonValue"];
+        };
         /** SystemStatus */
         SystemStatus: {
             /** Gpus */
@@ -706,6 +1029,29 @@ export interface components {
             memory_total_gb: number;
             /** Disk Free Gb */
             disk_free_gb: number;
+        };
+        /** Term */
+        Term: {
+            /** Name */
+            name: string;
+            /** Group */
+            group?: string | null;
+            /** Mode */
+            mode?: string | null;
+            /** Params */
+            params: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Stages
+             * @default []
+             */
+            stages: components["schemas"]["Stage"][];
+            /** Function */
+            function: string | null;
+            code: components["schemas"]["CodeRef"] | null;
+            /** Settings */
+            settings: components["schemas"]["SettingRef"][];
         };
         /** Throw */
         Throw: {
@@ -726,6 +1072,19 @@ export interface components {
             side: "front" | "back" | "left" | "right";
             /** Speed */
             speed: number;
+        };
+        /** Timing */
+        Timing: {
+            /** Simulation Step S */
+            simulation_step_s: number | null;
+            /** Actions Per Second */
+            actions_per_second: number | null;
+            /** Episode S */
+            episode_s: number | null;
+            /** Steps Per Iteration */
+            steps_per_iteration: number | null;
+            /** Environments */
+            environments: number | null;
         };
         /** TrainSettings */
         TrainSettings: {
@@ -1132,6 +1491,195 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MetricSeries"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    current_recipe_api_recipe_get: {
+        parameters: {
+            query: {
+                engine: "isaaclab" | "mjlab";
+                task: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recipe"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_recipe_api_runs__run_id__recipe_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recipe"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_code_api_runs__run_id__code_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_code_file_api_runs__run_id__code_file_get: {
+        parameters: {
+            query: {
+                name: string;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_code_archive_api_runs__run_id__code_zip_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_changes_api_runs__run_id__changes_get: {
+        parameters: {
+            query?: {
+                after?: string | null;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comparison"];
                 };
             };
             /** @description Validation Error */

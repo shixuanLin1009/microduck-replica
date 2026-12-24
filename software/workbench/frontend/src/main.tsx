@@ -13,6 +13,7 @@ import { Layout } from './components/Layout';
 import { ComparePage } from './pages/ComparePage';
 import { HomePage } from './pages/HomePage';
 import { JobPage } from './pages/JobPage';
+import { LogicPage } from './pages/LogicPage';
 import { NewJobPage } from './pages/NewJobPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { RunPage } from './pages/RunPage';
@@ -43,6 +44,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="runs" element={<RunsPage />} />
               <Route path="runs/:runId" element={<RunPage />} />
               <Route path="compare" element={<ComparePage />} />
+              <Route path="logic" element={<LogicPage />} />
               <Route path="viewer" element={<ViewerPage />} />
               <Route
                 path="parts"

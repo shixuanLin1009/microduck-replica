@@ -18,19 +18,52 @@ from pathlib import Path
 from tensorboard.compat.proto.event_pb2 import Event
 
 ENV_YAML = """\
+decimation: 4
+episode_length_s: 20.0
+sim:
+  dt: 0.005
 rewards:
   track_lin_vel:
-    func: !!python/name:some.module.track ''
+    func: microduck_hd1910_isaaclab.rewards:track_lin_vel
     params:
+      std: 0.3
       joint_ids: !!python/object/apply:builtins.slice
       - null
       - null
       - null
     weight: 2.0
   air_time:
+    func: !!python/name:isaaclab_tasks.contrib.microduck.mdp.air_time ''
     weight: 3.0
   action_rate_l2:
+    func: isaaclab_tasks.contrib.microduck.mdp:action_rate_l2
     weight: -0.1
+  head_bias:
+    func: microduck_hd1910_isaaclab.rewards:head_bias
+    weight: 0.5
+  gone:
+    func: microduck_hd1910_isaaclab.rewards:deleted_function
+    weight: 0.0
+terminations:
+  fell_over:
+    func: isaaclab.envs.mdp.terminations:bad_orientation
+    params:
+      limit_angle: 1.22
+    time_out: false
+observations:
+  policy:
+    concatenate_terms: true
+    joint_pos:
+      func: isaaclab.envs.mdp.observations:joint_pos_rel
+      params: {}
+events:
+  push_robot:
+    func: isaaclab.envs.mdp.events:push_by_setting_velocity
+    mode: interval
+    interval_range_s: !!python/tuple
+    - 3.0
+    - 6.0
+    params: {}
 curriculum:
   action_rate_weight:
     params:
@@ -40,7 +73,11 @@ curriculum:
         - !!python/tuple
           - 12000
           - -0.2
+        - !!python/tuple
+          - preset:36000,smaller:18000
+          - -1.0
 """
+AGENT_YAML = "num_steps_per_env: 24\nalgorithm:\n  learning_rate: 0.001\n  gamma: 0.99\n"
 
 
 def write_scalars(stream, step: int, scalars: dict[str, float]) -> None:
@@ -68,8 +105,13 @@ def main() -> None:
     stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     run = Path("logs/rsl_rl") / experiment / f"{stamp}_{name}"
     (run / "params").mkdir(parents=True)
-    (run / "params" / "env.yaml").write_text(ENV_YAML)
-    (run / "params" / "agent.yaml").write_text(f"max_iterations: {iterations}\nseed: 42\n")
+    env_yaml = ENV_YAML
+    if "env.rewards.air_time.weight=1.5" in args:
+        env_yaml = env_yaml.replace("weight: 3.0", "weight: 1.5")
+    (run / "params" / "env.yaml").write_text(env_yaml)
+    (run / "params" / "agent.yaml").write_text(
+        f"max_iterations: {iterations}\nseed: 42\n{AGENT_YAML}"
+    )
     if engine == "isaaclab":
         (run / "run.json").write_text(json.dumps({"task": task}))
     print("mass", os.environ.get("MICRODUCK_HD1910_MASS_KG"), flush=True)
