@@ -34,6 +34,7 @@ def config(tmp_path) -> Config:
 def client(config):
     with TestClient(create_app(config), base_url="http://127.0.0.1:8200") as client:
         yield client
+        client.post("/api/viewer/close")  # it would outlive the test
 
 
 def settings(**changes) -> dict:
