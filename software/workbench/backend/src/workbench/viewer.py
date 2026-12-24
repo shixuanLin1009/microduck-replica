@@ -17,6 +17,7 @@ from .engines import (
     build_play_command,
     engine_config,
     engine_problem,
+    viser_problem,
 )
 from .launcher import STOP_TIMEOUT_S, Launcher, write_spec
 from .runs import RunLibrary
@@ -80,6 +81,8 @@ class Viewer:
         self._dir.mkdir(parents=True, exist_ok=True)
         self._state_file = self._dir / "state.json"
         self._lock = threading.Lock()
+        # The viewer that has answered once. Each further probe would put an error in its log.
+        self._ready: str | None = None
 
     def _state(self) -> _State | None:
         try:
@@ -94,8 +97,10 @@ class Viewer:
         log = ""
         if not self._launcher.alive(state.handle):
             status, log = "failed", self._log_tail()
+        elif self._ready == state.handle or _accepts(state.port):
+            self._ready, status = state.handle, "ready"
         else:
-            status = "ready" if _accepts(state.port) else "starting"
+            status = "starting"
         return ViewerView(
             settings=state.settings,
             status=status,
@@ -119,6 +124,8 @@ class Viewer:
             self._config, engine, settings.task, checkpoint, settings.num_envs
         )
         if problem := engine_problem(self._config, engine):
+            raise SettingsError(problem)
+        if problem := viser_problem(self._config, engine):
             raise SettingsError(problem)
         with self._lock:
             self._close()

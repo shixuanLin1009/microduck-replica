@@ -57,3 +57,12 @@ def test_viewer_reports_failure_and_bad_input(client):
     assert client.post("/api/viewer", json=body(run_id, "model_99.pt")).status_code == 422
     assert client.post("/api/viewer", json=body(run_id, task="Other")).status_code == 422
     assert client.post("/api/viewer", json=body("isaaclab~..~x")).status_code == 422
+
+
+def test_missing_viser_is_explained(client, config):
+    run_id = make_run(client)
+    engine = config.engines.isaaclab
+    engine.play_command = ["uv", "run", "play"]
+    answer = client.post("/api/viewer", json=body(run_id))
+    assert answer.status_code == 422 and "viser" in answer.json()["detail"]
+    assert client.get("/api/viewer").json() is None

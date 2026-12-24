@@ -35,6 +35,13 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
 - It runs the engine's own `play` program, which serves its [Viser](https://viser.studio) page on a port from 8210 up. The workbench shows that page in a frame.
 - One view is open at a time. It runs beside the training queue and shares the GPU with it, and it keeps running until you close it.
 - Viser normally listens on every network interface without a login. The workbench forces it to `127.0.0.1`, so the 3D view only works in a browser on the PC itself.
+- Isaac Lab only installs Viser when asked to. For the commit this was tested with (ed56359), run the command below once. `--no-deps` matters: without it, uv downgrades a package that Isaac Lab already has. A later `uv sync` may remove these packages again.
+
+  ```bash
+  uv pip install --no-deps --python ~/IsaacLab-3.1/.venv/bin/python \
+      viser==1.0.30 msgspec==0.20.0 zstandard==0.25.0
+  ```
+- Isaac Lab's play program also writes `exported/policy.pt` and `policy.onnx` into the folder of the run you open.
 - mjlab does not record a run's task, so for runs started in a terminal you choose it.
 
 ## Security
@@ -69,6 +76,6 @@ For page development, run `./start.sh` and, in a second terminal, `npm run dev` 
 | Jobs as systemd user services, surviving a workbench restart, and stopping cleanly | Works |
 | GPU readings match `nvidia-smi` | Yes |
 | 3D view of a real mjlab checkpoint (CPU) and the 16 Dec 2026 print project (29 parts) | Works |
-| 3D view of an Isaac Lab checkpoint | **Not run yet** |
+| 3D view on the RTX 5090: mjlab, and Isaac Lab with Viser added from a temporary folder | Works |
 | Long runs with thousands of environments | **Not run yet** |
 | Jobs continuing after you log out | **Not run yet** |

@@ -65,6 +65,18 @@ def engine_problem(config: Config, engine: EngineId) -> str | None:
     return None
 
 
+def viser_problem(config: Config, engine: EngineId) -> str | None:
+    """Isaac Lab does not install the Viser package unless asked to."""
+    cfg = engine_config(config, engine)
+    venv = cfg.root / ".venv"
+    if cfg.play_command[0] != "uv" or any(venv.glob("lib/python*/site-packages/viser")):
+        return None
+    return (
+        f"{ENGINE_LABELS[engine]} 的環境沒有安裝 viser 套件，所以不能播放 3D。"
+        "安裝方法在 software/workbench/README.md 的「The 3D view」"
+    )
+
+
 def run_name(settings: TrainSettings, job_id: int) -> str:
     """Folder suffix for the run; the job id makes it unique, so the run can be found again."""
     slug = re.sub(r"[^A-Za-z0-9]+", "_", settings.name).strip("_").lower()[:40]
