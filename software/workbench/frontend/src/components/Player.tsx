@@ -1,8 +1,8 @@
-import { Alert, Badge, Button, Center, Code, Group, Loader, Stack, Text } from '@mantine/core';
+import { Alert, Badge, Button, Center, Code, Grid, Group, Loader, Stack, Text } from '@mantine/core';
 
 import { useCloseViewer, type View } from '../api/client';
 import { Section, showError } from './common';
-import { RobotControls } from './RobotControls';
+import { passKeysOn, RobotControls } from './RobotControls';
 
 const PICTURE = '/viser/';
 
@@ -55,15 +55,22 @@ export function Player({ view }: { view: View }) {
         </Alert>
       )}
       {status === 'ready' && (
-        <Stack>
-          <iframe
-            key={view.started_at}
-            title="機器人 3D 畫面"
-            src={PICTURE}
-            style={{ width: '100%', height: '60vh', border: 0, borderRadius: 8 }}
-          />
-          {robot && <RobotControls robot={robot} />}
-        </Stack>
+        <Grid>
+          <Grid.Col span={{ base: 12, lg: robot ? 8 : 12 }}>
+            <iframe
+              key={view.started_at}
+              title="機器人 3D 畫面"
+              src={PICTURE}
+              className="picture"
+              onLoad={({ currentTarget }) => robot && passKeysOn(currentTarget.contentWindow!)}
+            />
+          </Grid.Col>
+          {robot && (
+            <Grid.Col span={{ base: 12, lg: 4 }}>
+              <RobotControls robot={robot} />
+            </Grid.Col>
+          )}
+        </Grid>
       )}
     </Section>
   );
