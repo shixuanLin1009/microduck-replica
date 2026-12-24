@@ -74,6 +74,8 @@ export function smooth(values: (number | null)[], amount: number): (number | nul
   });
 }
 
+export const formatPercent = (share: number) => `${Math.round(share * 100)}%`;
+
 export function formatNumber(value: number | null | undefined): string {
   if (value === null || value === undefined) return '–';
   const size = Math.abs(value);

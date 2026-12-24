@@ -15,6 +15,8 @@ from .config import Config, EngineConfig
 EngineId = Literal["isaaclab", "mjlab"]
 ENGINE_LABELS: dict[EngineId, str] = {"isaaclab": "Isaac Lab", "mjlab": "mjlab"}
 
+ARENA = Path(__file__).with_name("isaac") / "arena.py"
+
 # Read by the HD-1910 tasks of both engines.
 MASS_ENV_VAR = "MICRODUCK_HD1910_MASS_KG"
 
@@ -48,6 +50,9 @@ class TrainSettings(BaseModel):
     symmetry: bool = False
     backlash: bool = False
     checkpoint: CheckpointRef | None = None
+    # Isaac Lab only: show the robot in 3D during training, and test it afterwards.
+    watch: bool = True
+    score: bool = True
     reward_weights: dict[RewardName, RewardWeight] = Field(default_factory=dict, max_length=64)
 
 
@@ -84,8 +89,7 @@ def run_name(settings: TrainSettings, job_id: int) -> str:
 
 
 def check_settings(config: Config, settings: TrainSettings) -> None:
-    if settings.task not in engine_config(config, settings.engine).tasks:
-        raise SettingsError(f"設定檔裡沒有這個任務：{settings.task}")
+    check_task(config, settings.engine, settings.task)
     if settings.engine == "mjlab":
         if settings.symmetry or settings.backlash:
             raise SettingsError("左右對稱和齒隙選項只有 Isaac Lab 支援")
@@ -142,16 +146,59 @@ def _mjlab_args(s: TrainSettings, name: str, checkpoint: Path | None) -> list[st
     return args
 
 
-def build_play_command(
-    config: Config, engine: EngineId, task: str, checkpoint: Path, num_envs: int
-) -> list[str]:
-    cfg = engine_config(config, engine)
-    if task not in cfg.tasks:
+def check_task(config: Config, engine: EngineId, task: str) -> None:
+    if task not in engine_config(config, engine).tasks:
         raise SettingsError(f"設定檔裡沒有這個任務：{task}")
-    if engine == "isaaclab":
-        args = ["--task", task, "--rl_library", "rsl_rl", "--checkpoint", str(checkpoint)]
-        args += ["--num_envs", str(num_envs), "--viz", "viser"]
-    else:
-        args = [task, "--checkpoint-file", str(checkpoint)]
-        args += ["--num-envs", str(num_envs), "--viewer", "viser"]
-    return [*cfg.play_command, *args]
+
+
+def _arena_command(config: Config, mode: str, task: str, run: Path) -> list[str]:
+    command = [*config.engines.isaaclab.play_command, str(ARENA), mode, "--task", task]
+    # The robot with gear play is another model, so it must be the one the policy was trained on.
+    return [*command, "presets=backlash"] if "backlash" in run.parent.name else command
+
+
+def build_play_command(
+    config: Config, engine: EngineId, task: str, checkpoint: Path, follow: bool, state_dir: Path
+) -> list[str]:
+    """Show one robot. ``follow`` moves on to each newer checkpoint of the same run."""
+    check_task(config, engine, task)
+    if engine == "mjlab":
+        if follow:
+            raise SettingsError("只有 Isaac Lab 可以自動換成最新的檢查點")
+        args = [task, "--checkpoint-file", str(checkpoint), "--num-envs", "1", "--viewer", "viser"]
+        return [*config.engines.mjlab.play_command, *args]
+    source = ["--follow", str(checkpoint.parent)] if follow else ["--checkpoint", str(checkpoint)]
+    files = [
+        "--control",
+        str(state_dir / "control.sock"),
+        "--status",
+        str(state_dir / "robot.json"),
+    ]
+    return [
+        *_arena_command(config, "play", task, checkpoint.parent),
+        *source,
+        *files,
+        "--viz",
+        "viser",
+    ]
+
+
+def build_score_command(config: Config, task: str, checkpoint: Path, output: Path) -> list[str]:
+    check_task(config, "isaaclab", task)
+    return [
+        *_arena_command(config, "score", task, checkpoint.parent),
+        "--checkpoint",
+        str(checkpoint),
+        "--output",
+        str(output),
+    ]
+
+
+def run_environment(run: Path) -> dict[str, str]:
+    """The robot mass the run was trained with, which is otherwise the task's default."""
+    try:
+        text = (run / "params" / "env.yaml").read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    match = re.search(r"^\s+target_mass_kg: ([\d.]+)$", text, re.MULTILINE)
+    return {MASS_ENV_VAR: match[1]} if match else {}

@@ -1,10 +1,19 @@
 import { Alert, Button, Group, Stack, Table, Tabs, Text, Title } from '@mantine/core';
 import { Link, useParams } from 'react-router';
 
-import { isActive, type TrainSettings, useJob } from '../api/client';
-import { Loaded, StatusBadge, StopButton } from '../components/common';
+import {
+  isActive,
+  type Job,
+  type TrainSettings,
+  useJob,
+  useOpenViewer,
+  useRun,
+  useViewer,
+} from '../api/client';
+import { Loaded, Section, showError, StatusBadge, StopButton } from '../components/common';
 import { JobProgress } from '../components/JobProgress';
 import { LogView } from '../components/LogView';
+import { Player } from '../components/Player';
 
 function describe(s: TrainSettings): [string, string][] {
   const rows: [string, string][] = [
@@ -22,7 +31,49 @@ function describe(s: TrainSettings): [string, string][] {
   for (const [name, weight] of Object.entries(s.reward_weights ?? {})) {
     rows.push([`獎勵 ${name}`, String(weight)]);
   }
+  if (s.engine === 'isaaclab') {
+    rows.push(['訓練時播放走路畫面', s.watch === false ? '關' : '開']);
+    rows.push(['訓練後自動評估', s.score === false ? '關' : '開']);
+  }
   return rows;
+}
+
+/** The robot walking with the newest checkpoint of a training that is still going. */
+function TrainingView({ job }: { job: Job }) {
+  const { data: view } = useViewer();
+  const { data: run } = useRun(job.run_id, true);
+  const open = useOpenViewer();
+  if (view && view.settings.checkpoint.run_id === job.run_id) return <Player view={view} />;
+  const newest = run?.checkpoints[0];
+  return (
+    <Section
+      title="走路畫面"
+      right={
+        <Button
+          size="xs"
+          disabled={!newest}
+          loading={open.isPending}
+          onClick={() =>
+            open.mutate(
+              {
+                checkpoint: { run_id: job.run_id!, file: newest!.file },
+                task: job.settings.task,
+                follow: true,
+              },
+              { onError: showError('3D 播放') },
+            )
+          }
+        >
+          播放最新檢查點
+        </Button>
+      }
+    >
+      <Text size="sm" c="dimmed">
+        {newest ? '畫面會自動換成最新的檢查點。' : '第一個檢查點存好後就可以播放。'}
+        {view && '開啟後會關掉目前正在播放的另一個 3D 畫面。'}
+      </Text>
+    </Section>
+  );
 }
 
 export function JobPage() {
@@ -55,6 +106,7 @@ export function JobPage() {
             </Alert>
           )}
           {job.started_at && <JobProgress job={job} />}
+          {isActive(job) && job.settings.engine === 'isaaclab' && <TrainingView job={job} />}
           <Tabs defaultValue="log" keepMounted={false}>
             <Tabs.List mb="md">
               <Tabs.Tab value="log">輸出紀錄</Tabs.Tab>

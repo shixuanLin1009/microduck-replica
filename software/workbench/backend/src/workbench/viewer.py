@@ -1,12 +1,15 @@
-"""Live 3D view of one checkpoint: runs the engine's own play program with its Viser page."""
+"""Live 3D view of one policy.
 
-import re
+Isaac Lab runs use the workbench's own program (``isaac/arena.py``), which also takes commands.
+mjlab runs use mjlab's play program, which has its own controls in the picture.
+"""
+
 import socket
 import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -17,9 +20,10 @@ from .engines import (
     build_play_command,
     engine_config,
     engine_problem,
+    run_environment,
     viser_problem,
 )
-from .launcher import STOP_TIMEOUT_S, Launcher, write_spec
+from .launcher import STOP_TIMEOUT_S, Launcher, log_tail, write_spec
 from .runs import RunLibrary
 
 LOCAL_ONLY = Path(__file__).with_name("local_only")
@@ -31,14 +35,73 @@ class ViewerSettings(BaseModel):
 
     checkpoint: CheckpointRef
     task: str
-    num_envs: int = Field(default=1, ge=1, le=64)
+    # Move on to each newer checkpoint of the run, to watch a training that is still going.
+    follow: bool = False
+
+
+class _Message(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class Walk(_Message):
+    """Walk at this velocity until told otherwise. The robot's own limits apply on top."""
+
+    type: Literal["walk"]
+    forward: float = Field(ge=-2, le=2)  # m/s
+    left: float = Field(ge=-2, le=2)  # m/s
+    turn: float = Field(ge=-5, le=5)  # rad/s, positive turns left
+
+
+class AutoWalk(_Message):
+    """Walk through a fixed series of directions."""
+
+    type: Literal["auto"]
+
+
+class Push(_Message):
+    """Press on the body, coming from ``side``."""
+
+    type: Literal["push"]
+    side: Literal["front", "back", "left", "right", "top"]
+    force: float = Field(gt=0, le=20)  # N
+    seconds: float = Field(gt=0, le=5)
+
+
+class Throw(_Message):
+    type: Literal["throw"]
+    ball: Literal["light", "tennis", "heavy"]
+    side: Literal["front", "back", "left", "right"]
+    speed: float = Field(ge=1, le=8)  # m/s
+
+
+class Reset(_Message):
+    type: Literal["reset"]
+
+
+class Camera(_Message):
+    type: Literal["camera"]
+    follow: bool
+
+
+Command = Annotated[Walk | AutoWalk | Push | Throw | Reset | Camera, Field(discriminator="type")]
+
+
+class RobotStatus(BaseModel):
+    checkpoint: str
+    auto: bool
+    # Forward and left [m/s], turn [rad/s]; the velocity is smoothed over about half a second.
+    command: tuple[float, float, float]
+    velocity: tuple[float, float, float]
+    falls: int
+    real_time_factor: float
 
 
 class ViewerView(BaseModel):
     settings: ViewerSettings
     status: Literal["starting", "ready", "failed"]
-    port: int
     started_at: datetime
+    # Only for Isaac Lab runs, once the robot moves.
+    robot: RobotStatus | None
     # The end of the output, only after a failure.
     log: str
 
@@ -50,7 +113,7 @@ class _State(BaseModel):
     started_at: datetime
 
 
-def _accepts(port: int) -> bool:
+def accepts(port: int) -> bool:
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=0.3):
             return True
@@ -96,32 +159,59 @@ class Viewer:
             return None
         log = ""
         if not self._launcher.alive(state.handle):
-            status, log = "failed", self._log_tail()
-        elif self._ready == state.handle or _accepts(state.port):
+            status, log = "failed", log_tail(self._dir / "output.log")
+        elif self._ready == state.handle or accepts(state.port):
             self._ready, status = state.handle, "ready"
         else:
             status = "starting"
         return ViewerView(
             settings=state.settings,
             status=status,
-            port=state.port,
             started_at=state.started_at,
+            robot=self._robot() if status == "ready" else None,
             log=log,
         )
 
-    def _log_tail(self) -> str:
+    def port(self) -> int | None:
+        """Where the picture is served, for the proxy."""
+        state = self._state()
+        return state and state.port
+
+    def _robot(self) -> RobotStatus | None:
         try:
-            data = (self._dir / "output.log").read_bytes()[-8192:]
-        except OSError:
-            return ""
-        text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", data.decode("utf-8", errors="replace"))
-        return "\n".join(text.splitlines()[-30:])
+            return RobotStatus.model_validate_json((self._dir / "robot.json").read_bytes())
+        except (OSError, ValueError):
+            return None
+
+    def send(self, command: Command) -> None:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+            sender.setblocking(False)
+            try:
+                sender.sendto(command.model_dump_json().encode(), str(self._dir / "control.sock"))
+            except OSError:
+                raise SettingsError("目前沒有可以操控的機器人") from None
+
+    def watch(self, run_id: str, task: str) -> bool:
+        """Show a training that just started. False when it has no checkpoint yet.
+
+        A view that somebody opened or steers is left alone.
+        """
+        checkpoint = self._runs.newest_checkpoint(run_id)
+        if checkpoint is None:
+            return False
+        current = self.view()
+        if current and current.status != "failed":
+            robot = current.robot
+            if not current.settings.follow or (robot and not robot.auto):
+                return True
+        self.open(ViewerSettings(checkpoint=checkpoint, task=task, follow=True))
+        return True
 
     def open(self, settings: ViewerSettings) -> ViewerView:
         checkpoint = self._runs.checkpoint(settings.checkpoint)
         engine = settings.checkpoint.run_id.split("~")[0]
         command = build_play_command(
-            self._config, engine, settings.task, checkpoint, settings.num_envs
+            self._config, engine, settings.task, checkpoint, settings.follow, self._dir
         )
         if problem := engine_problem(self._config, engine):
             raise SettingsError(problem)
@@ -130,13 +220,18 @@ class Viewer:
         with self._lock:
             self._close()
             port = _free_port()
-            (self._dir / "output.log").unlink(missing_ok=True)
+            for name in ("output.log", "robot.json", "control.sock"):
+                (self._dir / name).unlink(missing_ok=True)
             write_spec(
                 self._dir,
                 command,
                 engine_config(self._config, engine).root,
                 # Viser takes its port from this variable, whichever engine starts it.
-                {"_VISER_PORT_OVERRIDE": str(port), "PYTHONPATH": str(LOCAL_ONLY)},
+                {
+                    "_VISER_PORT_OVERRIDE": str(port),
+                    "PYTHONPATH": str(LOCAL_ONLY),
+                    **run_environment(checkpoint.parent),
+                },
             )
             try:
                 handle = self._launcher.start("viewer", self._dir)

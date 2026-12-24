@@ -37,7 +37,8 @@ class EngineConfig(_Section):
 class IsaacLabConfig(EngineConfig):
     root: Path = Path("~/IsaacLab-3.1")
     command: list[str] = ["uv", "run", "--no-sync", "isaaclab", "train"]
-    play_command: list[str] = ["uv", "run", "--no-sync", "isaaclab", "play"]
+    # Runs the workbench's own play and test program inside Isaac Lab's environment.
+    play_command: list[str] = ["uv", "run", "--no-sync", "python"]
     tasks: list[str] = [
         "Replica-Velocity-Flat-MicroDuck-HD1910FT",
         "Replica-Velocity-Flat-MicroDuck-HD1910",
@@ -65,10 +66,21 @@ class ModelsConfig(_Section):
     folders: list[Path] = [Path("../microduck-replica-cad")]
 
 
+class ProjectConfig(_Section):
+    """Another project's web page on this PC, offered on the start page."""
+
+    name: str
+    description: str = ""
+    port: int = Field(ge=1, le=65535)
+
+
 class Config(_Section):
     server: ServerConfig = Field(default_factory=ServerConfig)
     engines: EnginesConfig = Field(default_factory=EnginesConfig)
     models: ModelsConfig = Field(default_factory=ModelsConfig)
+    projects: list[ProjectConfig] = [
+        ProjectConfig(name="EBiM 機械手臂", description="EBiM-SN 2027 機器人競賽", port=8000)
+    ]
 
     def resolved(self) -> "Config":
         """Expand ``~`` and make relative paths start at the repository root."""

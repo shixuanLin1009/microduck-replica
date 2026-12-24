@@ -1,12 +1,12 @@
 import { AppShell, Badge, Burger, Button, Group, NavLink, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconChartLine, IconCube, IconHome, IconPlayerPlay, IconPlus } from '@tabler/icons-react';
+import { IconApps, IconChartLine, IconCube, IconHome, IconPlayerPlay, IconPlus } from '@tabler/icons-react';
 import { Link, Outlet, useLocation } from 'react-router';
 
 import { isActive, useJobs } from '../api/client';
 
 const PAGES = [
-  { to: '/', label: '總覽', icon: IconHome },
+  { to: '/home', label: '總覽', icon: IconHome },
   { to: '/runs', label: '訓練紀錄', icon: IconChartLine },
   { to: '/viewer', label: '3D 播放', icon: IconPlayerPlay },
   { to: '/parts', label: '列印零件', icon: IconCube },
@@ -59,10 +59,17 @@ export function Layout() {
             to={to}
             label={label}
             leftSection={<Icon size={18} />}
-            active={to === '/' ? pathname === '/' : pathname.startsWith(to)}
+            active={pathname.startsWith(to)}
             onClick={close}
           />
         ))}
+        <NavLink
+          component={Link}
+          to="/"
+          label="切換專案"
+          leftSection={<IconApps size={18} />}
+          mt="auto"
+        />
       </AppShell.Navbar>
       <AppShell.Main>
         <Outlet />

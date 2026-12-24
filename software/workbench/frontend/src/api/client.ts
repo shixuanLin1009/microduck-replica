@@ -114,6 +114,9 @@ export function useStopJob() {
 }
 
 export type ViewerSettings = Schemas['ViewerSettings'];
+export type RobotCommand = NonNullable<
+  paths['/api/viewer/command']['post']['requestBody']
+>['content']['application/json'];
 export type Part = Schemas['Part'];
 
 export const useViewer = () =>
@@ -124,8 +127,11 @@ export const useViewer = () =>
       if (error) throw new Error(errorMessage(error));
       return data ?? null;
     },
-    refetchInterval: 2000,
+    refetchInterval: (query) => (query.state.data?.robot ? 500 : 2000),
   });
+
+export type View = NonNullable<ReturnType<typeof useViewer>['data']>;
+export type RobotStatus = NonNullable<View['robot']>;
 
 export function useOpenViewer() {
   const queries = useQueryClient();
@@ -145,6 +151,38 @@ export function useCloseViewer() {
     onSettled: () => queries.invalidateQueries({ queryKey: ['viewer'] }),
   });
 }
+
+export const useSendCommand = () =>
+  useMutation({
+    mutationFn: async (body: RobotCommand) => {
+      const { error } = await client.POST('/api/viewer/command', { body });
+      if (error) throw new Error(errorMessage(error));
+    },
+  });
+
+export const useScores = () =>
+  useQuery({
+    queryKey: ['scores'],
+    queryFn: () => unwrap(client.GET('/api/scores')),
+    refetchInterval: 4000,
+  });
+
+export type Score = NonNullable<ReturnType<typeof useScores>['data']>[number];
+
+export function useAddScore() {
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Schemas['ScoreSettings']) => unwrap(client.POST('/api/scores', { body })),
+    onSuccess: () => queries.invalidateQueries({ queryKey: ['scores'] }),
+  });
+}
+
+export const useProjects = () =>
+  useQuery({
+    queryKey: ['projects'],
+    queryFn: () => unwrap(client.GET('/api/projects')),
+    refetchInterval: 5000,
+  });
 
 export const useModels = () =>
   useQuery({ queryKey: ['models'], queryFn: () => unwrap(client.GET('/api/models')) });

@@ -2,7 +2,6 @@
 
 import json
 import logging
-import re
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,14 +21,15 @@ from .engines import (
     engine_problem,
     run_name,
 )
-from .launcher import Launcher, write_spec
+from .launcher import ANSI, Launcher, write_spec
 from .runs import RunLibrary
+from .scores import Scorer, ScoreSettings
+from .viewer import Viewer
 
 log = logging.getLogger(__name__)
 
 JobStatus = Literal["queued", "running", "stopping", "completed", "stopped", "failed"]
 ACTIVE = ("running", "stopping")
-_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
 
 class Job(SQLModel, table=True):
@@ -93,10 +93,19 @@ def view(job: Job) -> JobView:
 
 
 class JobQueue:
-    def __init__(self, config: Config, runs: RunLibrary, launcher: Launcher):
+    def __init__(
+        self,
+        config: Config,
+        runs: RunLibrary,
+        launcher: Launcher,
+        viewer: Viewer,
+        scorer: Scorer,
+    ):
         self._config = config
         self._runs = runs
         self._launcher = launcher
+        self._viewer = viewer
+        self._scorer = scorer
         self._jobs_dir = config.server.state_dir / "jobs"
         self._jobs_dir.mkdir(parents=True, exist_ok=True)
         self._db: Engine = create_engine(f"sqlite:///{config.server.state_dir / 'workbench.db'}")
@@ -125,6 +134,7 @@ class JobQueue:
         while not self._closing:
             try:
                 self.tick()
+                self._scorer.tick()
             except Exception:
                 log.exception("Job queue step failed; trying again")
             self._wake.wait(1.0)
@@ -149,6 +159,8 @@ class JobQueue:
         if job.run_id is None:
             job.run_id = self._runs.find_by_suffix(settings.engine, run_name(settings, job.id))
         if self._launcher.alive(job.handle):
+            if settings.watch and settings.engine == "isaaclab" and job.run_id:
+                self._show(job, settings)
             return
         # The wrapper writes this file before it exits, so look only once it is gone.
         try:
@@ -167,6 +179,31 @@ class JobQueue:
                 if code is None
                 else f"訓練程式以代碼 {code} 結束，原因請看紀錄最後幾行"
             )
+
+        if settings.score and settings.engine == "isaaclab" and job.status != "failed":
+            self._score(job, settings)
+
+    def _show(self, job: Job, settings: TrainSettings) -> None:
+        """Open the 3D view once per job, so that closing it is respected."""
+        done = self._dir(job.id) / "shown"
+        if done.exists():
+            return
+        try:
+            if not self._viewer.watch(job.run_id, settings.task):
+                return
+        except (OSError, SettingsError) as error:
+            log.warning("No 3D view for job %s: %s", job.id, error)
+        done.touch()
+
+    def _score(self, job: Job, settings: TrainSettings) -> None:
+        checkpoint = self._runs.newest_checkpoint(job.run_id) if job.run_id else None
+        # The first checkpoint is saved before any learning.
+        if checkpoint is None or checkpoint.file == "model_0.pt":
+            return
+        try:
+            self._scorer.add(ScoreSettings(checkpoint=checkpoint, task=settings.task))
+        except (OSError, SettingsError) as error:
+            log.warning("No test for job %s: %s", job.id, error)
 
     def _launch(self, job: Job) -> None:
         settings = TrainSettings.model_validate_json(job.settings)
@@ -262,5 +299,5 @@ class JobQueue:
         text = data[:end].decode("utf-8", errors="replace")
         if skipped:
             text = text.partition("\n")[2]
-        text = _ANSI.sub("", text).replace("\r\n", "\n")
+        text = ANSI.sub("", text).replace("\r\n", "\n")
         return LogChunk(text=text, next_offset=start + end, skipped=skipped)

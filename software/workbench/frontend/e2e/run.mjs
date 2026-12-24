@@ -93,22 +93,46 @@ try {
   await page.getByText('前面的訓練結束後就會開始').waitFor();
 
   await page.goto(URL);
+  await page.getByText('還沒啟動').waitFor();
+  await shot('projects');
+  await page.getByRole('link', { name: /MicroDuck/ }).click();
   await page.getByText('排隊中（1）').waitFor();
   await page.getByText(/第 \d+ 輪 \/ 400/).waitFor();
   await page.waitForTimeout(4000);
   await shot('home');
   await page.getByRole('link', { name: 'slow airtime' }).first().click();
   await page.getByText('Learning iteration 10/400').waitFor();
+
+  // The robot walks along with the training, and obeys the page.
+  await page.frameLocator('iframe').getByText('--follow').waitFor();
+  await page.getByText('（自動示範）').waitFor();
+  await page.getByRole('button', { name: '前進' }).click();
+  await page.getByText('指令：前 0.30').waitFor();
+  await page.keyboard.down('KeyQ');
+  await page.getByText('指令：前 0.00、左 0.00 m/s、左轉 0.75').waitFor();
+  await page.keyboard.up('KeyQ');
+  await page.getByText('指令：前 0.00、左 0.00 m/s、左轉 0.00').waitFor();
+  await page.getByRole('button', { name: '從左面推' }).click();
+  await page.getByRole('button', { name: '從前面丟' }).click();
+  await page.getByText('跌倒 2 次').waitFor();
   await shot('job');
 
   await page.getByRole('link', { name: '看曲線' }).click();
+  await page.getByRole('tab', { name: '曲線' }).click();
   await page.getByRole('img', { name: '平均總獎勵 曲線' }).waitFor();
   await page.goBack();
   await page.getByRole('button', { name: '停止' }).click();
   await page.getByRole('button', { name: '停止訓練' }).click();
   await page.getByText('已停止').waitFor();
 
+  // The stopped training was tested by itself.
   await page.goto(`${URL}/runs`);
+  await page.getByRole('link', { name: /slow_airtime/ }).click();
+  await page.getByText('被推後沒有跌倒').waitFor();
+  await shot('score');
+
+  await page.goto(`${URL}/runs`);
+  await page.getByText('0.04 m/s／2%').waitFor();
   await page.getByRole('checkbox', { name: /slow_airtime/ }).check();
   await page.getByRole('checkbox', { name: /baseline_smoke/ }).check();
   await page.getByRole('link', { name: '比較 2 筆' }).click();
@@ -126,9 +150,11 @@ try {
   // Watch a checkpoint in 3D, then close it.
   await page.goBack();
   await page.getByRole('tab', { name: /檢查點/ }).click();
-  await page.getByRole('link', { name: '看 3D 動作' }).first().click();
-  await page.getByRole('button', { name: '開啟 3D' }).click();
+  await page.getByRole('link', { name: '3D 操控' }).first().click();
+  await page.getByRole('button', { name: /開啟 3D|改播這個/ }).click();
   await page.frameLocator('iframe').getByText('fake viewer').waitFor();
+  await page.getByText('實際：').waitFor();
+  await shot('viewer');
   await page.getByRole('button', { name: '關閉' }).click();
   await page.locator('iframe').waitFor({ state: 'detached' });
 
@@ -148,6 +174,7 @@ try {
     await page.getByRole('link', { name: /mjlab_20000/ }).waitFor();
     await shot('runs');
     await page.getByRole('link', { name: /mjlab_20000/ }).click();
+    await page.getByRole('tab', { name: '曲線' }).click();
     await page.getByRole('img', { name: '平均總獎勵 曲線' }).waitFor();
     await shot('run');
     await page.goto(`${URL}/runs`);
@@ -162,7 +189,7 @@ try {
   }
 
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ['/', '/new', '/runs', '/jobs/2', '/viewer', '/parts']) {
+  for (const path of ['/', '/home', '/new', '/runs', '/jobs/2', '/viewer', '/parts']) {
     await page.goto(URL + path);
     await page.waitForTimeout(800);
     const overflow = await page.evaluate(

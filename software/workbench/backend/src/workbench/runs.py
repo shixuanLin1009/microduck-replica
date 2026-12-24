@@ -138,6 +138,14 @@ class RunLibrary:
             raise SettingsError(f"找不到檢查點 {ref.file}")
         return path
 
+    def newest_checkpoint(self, run_id: str) -> CheckpointRef | None:
+        found = [
+            int(m[1])
+            for p in self.path(run_id).glob("model_*.pt")
+            if (m := _CHECKPOINT.fullmatch(p.name))
+        ]
+        return CheckpointRef(run_id=run_id, file=f"model_{max(found)}.pt") if found else None
+
     def folders(self) -> list[tuple[EngineId, Path]]:
         return [
             (engine, params.parent)

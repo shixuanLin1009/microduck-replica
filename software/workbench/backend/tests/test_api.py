@@ -120,6 +120,10 @@ def test_other_sites_are_refused(client):
     evil = {"origin": "http://evil.example"}
     assert client.post("/api/jobs", json=body, headers=evil).status_code == 403
     assert client.get("/api/jobs", headers={"host": "evil.example"}).status_code == 400
+    for host in ("192.168.1.5:8200", "100.63.0.1", "x.ts.net.evil.example"):
+        assert client.get("/api/jobs", headers={"host": host}).status_code == 400
+    for host in ("100.101.102.103", "pc.tail1234.ts.net:8200", "[fd7a:115c:a1e0::1]:8200"):
+        assert client.get("/api/jobs", headers={"host": host}).status_code == 200
     same = {"origin": "http://127.0.0.1:8200"}
     assert client.post("/api/jobs", json=body, headers=same).status_code == 201
 

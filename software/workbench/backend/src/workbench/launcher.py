@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -45,6 +46,18 @@ def write_spec(job_dir: Path, argv: list[str], cwd: Path, extra_env: dict[str, s
     path = job_dir / "spec.json"
     path.touch(mode=0o600)
     path.write_text(json.dumps(spec), encoding="utf-8")
+
+
+ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+
+
+def log_tail(path: Path) -> str:
+    """The last lines a program printed, without colour codes."""
+    try:
+        data = path.read_bytes()[-8192:]
+    except OSError:
+        return ""
+    return "\n".join(ANSI.sub("", data.decode("utf-8", errors="replace")).splitlines()[-30:])
 
 
 def _wrapper_command(job_dir: Path) -> list[str]:

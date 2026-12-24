@@ -213,6 +213,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/viewer/command": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Command Robot */
+        post: operations["command_robot_api_viewer_command_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Scores
+         * @description Tests of checkpoints, newest first.
+         */
+        get: operations["list_scores_api_scores_get"];
+        put?: never;
+        /** Add Score */
+        post: operations["add_score_api_scores_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Projects
+         * @description Other projects' pages on this PC.
+         */
+        get: operations["list_projects_api_projects_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models": {
         parameters: {
             query?: never;
@@ -268,6 +326,27 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AutoWalk
+         * @description Walk through a fixed series of directions.
+         */
+        AutoWalk: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "auto";
+        };
+        /** Camera */
+        Camera: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "camera";
+            /** Follow */
+            follow: boolean;
+        };
         /** Checkpoint */
         Checkpoint: {
             /** File */
@@ -415,6 +494,57 @@ export interface components {
             /** Volume Cm3 */
             volume_cm3: number | null;
         };
+        /** ProjectView */
+        ProjectView: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Port */
+            port: number;
+            /** Running */
+            running: boolean;
+        };
+        /**
+         * Push
+         * @description Press on the body, coming from ``side``.
+         */
+        Push: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "push";
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "front" | "back" | "left" | "right" | "top";
+            /** Force */
+            force: number;
+            /** Seconds */
+            seconds: number;
+        };
+        /** PushResult */
+        PushResult: {
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "front" | "back" | "left" | "right";
+            /** Force */
+            force: number;
+            /** Fall Rate */
+            fall_rate: number;
+        };
+        /** Reset */
+        Reset: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "reset";
+        };
         /**
          * RewardDefaults
          * @description Reward weights of a task, read from the newest run that did not change them.
@@ -437,6 +567,29 @@ export interface components {
             weight: number;
             /** Scheduled */
             scheduled: boolean;
+        };
+        /** RobotStatus */
+        RobotStatus: {
+            /** Checkpoint */
+            checkpoint: string;
+            /** Auto */
+            auto: boolean;
+            /** Command */
+            command: [
+                number,
+                number,
+                number
+            ];
+            /** Velocity */
+            velocity: [
+                number,
+                number,
+                number
+            ];
+            /** Falls */
+            falls: number;
+            /** Real Time Factor */
+            real_time_factor: number;
         };
         /** RunDetail */
         RunDetail: {
@@ -489,6 +642,54 @@ export interface components {
             /** Checkpoints */
             checkpoints: number;
         };
+        /** ScoreResult */
+        ScoreResult: {
+            /** Robots Per Test */
+            robots_per_test: number;
+            /** Seconds */
+            seconds: number;
+            /** Push Seconds */
+            push_seconds: number;
+            /** Walks */
+            walks: components["schemas"]["WalkResult"][];
+            /** Pushes */
+            pushes: components["schemas"]["PushResult"][];
+        };
+        /** ScoreSettings */
+        ScoreSettings: {
+            checkpoint: components["schemas"]["CheckpointRef"];
+            /** Task */
+            task: string;
+        };
+        /** ScoreSummary */
+        ScoreSummary: {
+            /** Speed Error */
+            speed_error: number | null;
+            /** Turn Error */
+            turn_error: number | null;
+            /** Walk Fall Rate */
+            walk_fall_rate: number;
+            /** Push Fall Rate */
+            push_fall_rate: number;
+        };
+        /** ScoreView */
+        ScoreView: {
+            settings: components["schemas"]["ScoreSettings"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "completed" | "failed";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            summary: components["schemas"]["ScoreSummary"] | null;
+            result: components["schemas"]["ScoreResult"] | null;
+            /** Log */
+            log: string;
+        };
         /** SystemStatus */
         SystemStatus: {
             /** Gpus */
@@ -505,6 +706,26 @@ export interface components {
             memory_total_gb: number;
             /** Disk Free Gb */
             disk_free_gb: number;
+        };
+        /** Throw */
+        Throw: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "throw";
+            /**
+             * Ball
+             * @enum {string}
+             */
+            ball: "light" | "tennis" | "heavy";
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "front" | "back" | "left" | "right";
+            /** Speed */
+            speed: number;
         };
         /** TrainSettings */
         TrainSettings: {
@@ -546,6 +767,16 @@ export interface components {
              */
             backlash: boolean;
             checkpoint?: components["schemas"]["CheckpointRef"] | null;
+            /**
+             * Watch
+             * @default true
+             */
+            watch: boolean;
+            /**
+             * Score
+             * @default true
+             */
+            score: boolean;
             /** Reward Weights */
             reward_weights?: {
                 [key: string]: number;
@@ -570,10 +801,10 @@ export interface components {
             /** Task */
             task: string;
             /**
-             * Num Envs
-             * @default 1
+             * Follow
+             * @default false
              */
-            num_envs: number;
+            follow: boolean;
         };
         /** ViewerView */
         ViewerView: {
@@ -583,15 +814,54 @@ export interface components {
              * @enum {string}
              */
             status: "starting" | "ready" | "failed";
-            /** Port */
-            port: number;
             /**
              * Started At
              * Format: date-time
              */
             started_at: string;
+            robot: components["schemas"]["RobotStatus"] | null;
             /** Log */
             log: string;
+        };
+        /**
+         * Walk
+         * @description Walk at this velocity until told otherwise. The robot's own limits apply on top.
+         */
+        Walk: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "walk";
+            /** Forward */
+            forward: number;
+            /** Left */
+            left: number;
+            /** Turn */
+            turn: number;
+        };
+        /** WalkResult */
+        WalkResult: {
+            /** Name */
+            name: string;
+            /** Command */
+            command: [
+                number,
+                number,
+                number
+            ];
+            /** Velocity */
+            velocity: [
+                number,
+                number,
+                number
+            ] | null;
+            /** Speed Error */
+            speed_error: number | null;
+            /** Turn Error */
+            turn_error: number | null;
+            /** Fall Rate */
+            fall_rate: number;
         };
     };
     responses: never;
@@ -975,6 +1245,110 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    command_robot_api_viewer_command_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Walk"] | components["schemas"]["AutoWalk"] | components["schemas"]["Push"] | components["schemas"]["Throw"] | components["schemas"]["Reset"] | components["schemas"]["Camera"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_scores_api_scores_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScoreView"][];
+                };
+            };
+        };
+    };
+    add_score_api_scores_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScoreSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScoreView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_projects_api_projects_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectView"][];
+                };
             };
         };
     };

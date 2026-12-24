@@ -35,6 +35,10 @@ export function Section(props: { title: ReactNode; right?: ReactNode; children: 
   );
 }
 
+/** For `onError`: shows what the backend answered. */
+export const showError = (title: string) => (error: unknown) =>
+  notifications.show({ color: 'red', title, message: errorMessage(error) });
+
 /** Loading and error states, so pages only deal with data that has arrived. */
 export function Loaded<T>(props: {
   query: { data: T | undefined; error: unknown };

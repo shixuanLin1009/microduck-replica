@@ -14,6 +14,7 @@ import { ComparePage } from './pages/ComparePage';
 import { HomePage } from './pages/HomePage';
 import { JobPage } from './pages/JobPage';
 import { NewJobPage } from './pages/NewJobPage';
+import { ProjectsPage } from './pages/ProjectsPage';
 import { RunPage } from './pages/RunPage';
 import { RunsPage } from './pages/RunsPage';
 import { ViewerPage } from './pages/ViewerPage';
@@ -35,8 +36,9 @@ createRoot(document.getElementById('root')!).render(
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
           <Routes>
+            <Route index element={<ProjectsPage />} />
             <Route element={<Layout />}>
-              <Route index element={<HomePage />} />
+              <Route path="home" element={<HomePage />} />
               <Route path="new" element={<NewJobPage />} />
               <Route path="runs" element={<RunsPage />} />
               <Route path="runs/:runId" element={<RunPage />} />

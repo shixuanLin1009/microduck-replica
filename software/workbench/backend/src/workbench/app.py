@@ -10,17 +10,19 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
-from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .config import WORKBENCH_DIR, Config
 from .engines import ENGINE_LABELS, EngineId, SettingsError, TrainSettings, engine_problem
 from .engines import engine_config as get_engine_config
+from .hosts import KnownHostsMiddleware
 from .jobs import JobQueue, JobView, LogChunk
 from .launcher import make_launcher
 from .models import ModelDetail, ModelError, ModelFile, ModelLibrary
+from .proxy import make_router
 from .runs import MetricSeries, RewardTerm, RunDetail, RunLibrary, RunSummary
+from .scores import Scorer, ScoreSettings, ScoreView
 from .system import SystemStatus, read_system
-from .viewer import Viewer, ViewerSettings, ViewerView
+from .viewer import Command, Viewer, ViewerSettings, ViewerView, accepts
 
 FRONTEND = WORKBENCH_DIR / "frontend" / "dist"
 
@@ -31,6 +33,13 @@ class EngineInfo(BaseModel):
     root: str
     tasks: list[str]
     problem: str | None
+
+
+class ProjectView(BaseModel):
+    name: str
+    description: str
+    port: int
+    running: bool
 
 
 class RewardDefaults(BaseModel):
@@ -46,8 +55,9 @@ def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
     config.server.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     runs = RunLibrary(config)
     launcher = make_launcher(config.server.launcher)
-    jobs = JobQueue(config, runs, launcher)
     viewer = Viewer(config, runs, launcher)
+    scorer = Scorer(config, runs, launcher)
+    jobs = JobQueue(config, runs, launcher, viewer, scorer)
     models = ModelLibrary(config)
 
     @asynccontextmanager
@@ -75,7 +85,7 @@ def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
         return await call_next(request)
 
     hosts = {"127.0.0.1", "localhost", config.server.host, *config.server.allowed_hosts}
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=sorted(hosts - {"0.0.0.0", "*"}))
+    app.add_middleware(KnownHostsMiddleware, hosts=hosts)
 
     @app.exception_handler(ModelError)
     @app.exception_handler(SettingsError)
@@ -174,6 +184,27 @@ def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
     def close_viewer() -> None:
         viewer.close()
 
+    @app.post("/api/viewer/command", status_code=204)
+    def command_robot(command: Command) -> None:
+        viewer.send(command)
+
+    @app.get("/api/scores")
+    def list_scores() -> list[ScoreView]:
+        """Tests of checkpoints, newest first."""
+        return scorer.views()
+
+    @app.post("/api/scores", status_code=201)
+    def add_score(settings: ScoreSettings) -> ScoreView:
+        return scorer.add(settings)
+
+    @app.get("/api/projects")
+    def list_projects() -> list[ProjectView]:
+        """Other projects' pages on this PC."""
+        return [
+            ProjectView(**project.model_dump(), running=accepts(project.port))
+            for project in config.projects
+        ]
+
     @app.get("/api/models")
     def list_models() -> list[ModelFile]:
         return models.files()
@@ -185,6 +216,8 @@ def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
     @app.get("/api/models/{file_id}/parts/{index}.stl", response_class=Response)
     def part_stl(file_id: str, index: int) -> Response:
         return Response(models.stl(file_id, index), media_type="model/stl")
+
+    app.include_router(make_router(viewer.port))
 
     @app.get("/{path:path}", include_in_schema=False)
     def page(path: str) -> FileResponse:

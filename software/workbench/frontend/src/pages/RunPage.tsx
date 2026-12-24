@@ -5,6 +5,7 @@ import { Link, useParams } from 'react-router';
 import { isActive, type Schemas, useJobs, useRun } from '../api/client';
 import { Loaded } from '../components/common';
 import { RunCharts } from '../components/RunCharts';
+import { ScorePanel } from '../components/ScorePanel';
 import { formatTime } from '../lib/time';
 
 export function RunPage() {
@@ -50,12 +51,16 @@ function RunTabs({ detail, live }: { detail: Schemas['RunDetail']; live: boolean
     [summary.id, summary.name, tagKey],
   );
   return (
-    <Tabs defaultValue="charts" keepMounted={false}>
+    <Tabs defaultValue={live || summary.engine !== 'isaaclab' ? 'charts' : 'score'} keepMounted={false}>
       <Tabs.List mb="md">
+        <Tabs.Tab value="score">評估</Tabs.Tab>
         <Tabs.Tab value="charts">曲線</Tabs.Tab>
         <Tabs.Tab value="checkpoints">檢查點（{detail.checkpoints.length}）</Tabs.Tab>
         <Tabs.Tab value="settings">設定</Tabs.Tab>
       </Tabs.List>
+      <Tabs.Panel value="score">
+        <ScorePanel detail={detail} />
+      </Tabs.Panel>
       <Tabs.Panel value="charts">
         <RunCharts runs={runs} live={live} />
       </Tabs.Panel>
@@ -82,7 +87,7 @@ function RunTabs({ detail, live }: { detail: Schemas['RunDetail']; live: boolean
                     mr="xs"
                     to={`/viewer?${new URLSearchParams({ run: summary.id, checkpoint: checkpoint.file })}`}
                   >
-                    看 3D 動作
+                    {summary.engine === 'isaaclab' ? '3D 操控' : '看 3D 動作'}
                   </Button>
                   <Button
                     component={Link}

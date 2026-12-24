@@ -50,11 +50,13 @@ interface FormValues {
   mass_kg: Field;
   symmetry: boolean;
   backlash: boolean;
+  watch: boolean;
+  score: boolean;
   /** Only the terms that were edited. */
   reward_weights: Record<string, Field>;
 }
 
-const SMOKE = { num_envs: 64, max_iterations: 5 };
+const SMOKE = { num_envs: 64, max_iterations: 5, watch: false, score: false };
 
 const ENVIRONMENTS = (task: string) => (task.includes('Rough') ? 16384 : 4096);
 
@@ -77,6 +79,8 @@ function startValues(engines: Engine[], from?: TrainSettings, checkpoint?: Schem
     mass_kg: from?.mass_kg ?? '',
     symmetry: from?.symmetry ?? false,
     backlash: from?.backlash ?? false,
+    watch: from?.watch ?? true,
+    score: from?.score ?? true,
     reward_weights: from?.reward_weights ?? {},
   };
 }
@@ -237,6 +241,22 @@ function JobForm(props: {
             />
           </SimpleGrid>
         </Section>
+        {isaac && (
+          <Section title="看成果">
+            <Stack>
+              <Switch
+                label="訓練時播放走路畫面"
+                description="在另一個模擬裡播放最新的檢查點，會多用一些 GPU"
+                {...form.getInputProps('watch', { type: 'checkbox' })}
+              />
+              <Switch
+                label="訓練結束後自動評估"
+                description="測試有沒有照指令走，以及被推會不會跌倒"
+                {...form.getInputProps('score', { type: 'checkbox' })}
+              />
+            </Stack>
+          </Section>
+        )}
         <Accordion variant="contained" multiple>
           <Accordion.Item value="rewards">
             <Accordion.Control>
