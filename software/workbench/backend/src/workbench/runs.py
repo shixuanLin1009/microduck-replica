@@ -4,6 +4,7 @@ import json
 import math
 import re
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 
@@ -93,6 +94,11 @@ def _finite(value: float | None) -> float | None:
     return value if value is not None and math.isfinite(value) else None
 
 
+def _short(value: float) -> float | None:
+    """Six digits are plenty for a curve and halve what is sent to the browser."""
+    return float(f"{value:.6g}") if math.isfinite(value) else None
+
+
 def reward_terms(env: dict) -> list[RewardTerm]:
     scheduled = set()
     for term in (env.get("curriculum") or {}).values():
@@ -106,6 +112,12 @@ def reward_terms(env: dict) -> list[RewardTerm]:
         for name, term in (env.get("rewards") or {}).items()
         if isinstance(term, dict) and isinstance(term.get("weight"), (int, float))
     ]
+
+
+@lru_cache(maxsize=64)
+def _rewards(path: Path, _modified: float) -> list[RewardTerm]:
+    """Settings files do not change, but are long and slow to read."""
+    return reward_terms(read_yaml(path))
 
 
 class RunLibrary:
@@ -180,22 +192,26 @@ class RunLibrary:
             summary=self._summary(run_id.split("~")[0], path),
             path=str(path),
             checkpoints=sorted(checkpoints, key=lambda c: c.iteration, reverse=True),
-            tags=sorted(self._scalars.load(path)),
+            tags=self._scalars.tags(path),
             rewards=self.rewards(run_id),
             agent_config=agent.read_text(encoding="utf-8") if agent.is_file() else "",
         )
 
     def rewards(self, run_id: str) -> list[RewardTerm]:
-        return reward_terms(read_yaml(self.path(run_id) / "params" / "env.yaml"))
+        path = self.path(run_id) / "params" / "env.yaml"
+        try:
+            return _rewards(path, path.stat().st_mtime)
+        except OSError:
+            return []
 
     def metrics(self, run_id: str, tags: list[str], max_points: int) -> list[MetricSeries]:
-        scalars = self._scalars.load(self.path(run_id))
+        scalars = self._scalars.load(self.path(run_id), tags)
         result = []
         for tag in tags:
             if tag in scalars:
                 steps, values = downsample(scalars[tag], max_points)
                 result.append(
-                    MetricSeries(tag=tag, steps=steps, values=[_finite(v) for v in values])
+                    MetricSeries(tag=tag, steps=steps, values=[_short(v) for v in values])
                 )
         return result
 
@@ -235,12 +251,13 @@ class RunLibrary:
         except (OSError, ValueError):
             task = None  # mjlab does not write one
         planned = read_yaml(path / "params" / "agent.yaml").get("max_iterations")
-        scalars = self._scalars.load(path)
+        step_tags = (*REWARD_TAGS, "Loss/value")
+        scalars = self._scalars.load(path, (*step_tags, *LENGTH_TAGS))
 
         def last(tags):
             return next((_finite(scalars[t].values[-1]) for t in tags if t in scalars), None)
 
-        steps = [s.steps[-1] for t in REWARD_TAGS + ("Loss/value",) if (s := scalars.get(t))]
+        steps = [s.steps[-1] for t in step_tags if (s := scalars.get(t))]
         return {
             "task": task if isinstance(task, str) else None,
             "iterations_planned": planned if isinstance(planned, int) else None,

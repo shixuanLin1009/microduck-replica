@@ -135,3 +135,18 @@ def test_other_sites_are_refused(client):
 def test_paths_cannot_leave_the_log_folder(client):
     for run_id in ("isaaclab~..~..", "isaaclab~a~b", "other~a~b", "isaaclab~%2e%2e~x"):
         assert client.get(f"/api/runs/{run_id}").status_code == 404
+
+
+def test_large_answers_are_compressed_and_built_files_are_kept(config, tmp_path):
+    (tmp_path / "dist/assets").mkdir(parents=True)
+    (tmp_path / "dist/index.html").write_text("page")
+    (tmp_path / "dist/icon.svg").write_text("icon")
+    (tmp_path / "dist/assets/index-abc.js").write_text("let a = 1;" * 1000)
+    app = create_app(config, frontend=tmp_path / "dist")
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 5)) as client:
+        script = client.get("/assets/index-abc.js", headers={"accept-encoding": "gzip"})
+        assert script.headers["content-encoding"] == "gzip"
+        assert script.num_bytes_downloaded < 1000 and len(script.text) == 10_000
+        assert "immutable" in script.headers["cache-control"]
+        for path in ("/", "/icon.svg", "/runs/some-page"):
+            assert client.get(path).headers["cache-control"] == "no-cache"
