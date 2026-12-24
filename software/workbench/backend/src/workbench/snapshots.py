@@ -95,7 +95,12 @@ def git_state(folder: Path) -> GitState | None:
             subject=_git(top, "log", "-1", "--format=%s").strip(),
             diff=_git(top, "diff", "HEAD", "--no-ext-diff", "--no-color"),
             untracked=_git(
-                top, "ls-files", "--others", "--exclude-standard", "--directory"
+                top,
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+                "--directory",
+                "--no-empty-directory",
             ).splitlines()[:200],
         )
     except (OSError, subprocess.TimeoutExpired):

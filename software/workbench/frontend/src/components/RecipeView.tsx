@@ -65,6 +65,11 @@ export function RecipeView({ recipe }: { recipe: Recipe }) {
           權重和參數是這筆訓練當時的設定。檔案位置和程式內容則來自電腦上目前的程式碼，可能已經改過。
         </Alert>
       )}
+      {recipe.task_guessed && (
+        <Alert color="yellow">
+          這筆訓練沒有記錄是哪個任務。修改位置是依 {recipe.task} 找的，這是從資料夾名稱和地形推測的。
+        </Alert>
+      )}
       <Loop recipe={recipe} />
       <Rewards recipe={recipe} />
       <Section title="其他訓練設定">
@@ -235,7 +240,13 @@ function RewardDetails({ term, recipe }: { term: Reward; recipe: Recipe }) {
   const setting = mainSetting(term);
   const scheduler = schedulerOf(recipe, term.name);
   const schedule = scheduler && mainSetting(scheduler);
-  const others = term.settings.filter((s) => s !== setting && s.own);
+  const builtIn = (schedule ?? setting)?.own === false;
+  const existing = schedule ? undefined : term.settings.find((s) => s !== setting && s.own);
+  const override = schedule
+    ? recipe.sections.find((section) => section.id === 'curriculum')?.override
+    : recipe.override;
+  const shown = builtIn ? existing : undefined;
+  const others = term.settings.filter((s) => s !== setting && s !== shown && s.own);
   return (
     <Stack gap="sm">
       {termMeaning(term) && <Text size="sm">{termMeaning(term)}</Text>}
@@ -254,18 +265,21 @@ function RewardDetails({ term, recipe }: { term: Reward; recipe: Recipe }) {
         ) : (
           setting && <CodeBlock place={setting} label="權重" />
         )}
-        {[schedule ?? setting].map(
-          (place) =>
-            place &&
-            !place.own &&
-            recipe.override && (
-              <div key="override">
-                <Text size="sm">
-                  這是引擎內建的值，請不要直接改那個檔案。在你的專案裡覆寫同名的項目就好：
-                </Text>
-                <CodePlace place={recipe.override} label="覆寫的地方" />
-              </div>
-            ),
+        {builtIn && existing && (
+          <>
+            <Text size="sm">
+              權重是引擎內建的值，請不要直接改那個檔案。你的專案已經在下面這裡調整這一項，把權重加在這裡就好：
+            </Text>
+            <CodeBlock place={existing} label="你的調整" />
+          </>
+        )}
+        {builtIn && !existing && override && (
+          <>
+            <Text size="sm">
+              這是引擎內建的值，請不要直接改那個檔案。在你的專案裡覆寫同名的項目就好：
+            </Text>
+            <CodePlace place={override} label="覆寫的地方" />
+          </>
         )}
         {!schedule && !setting && <Text size="sm">在程式碼裡找不到這一項是在哪裡設定的。</Text>}
         {!schedule && term.kind !== 'off' && (
@@ -332,7 +346,7 @@ function Values({ values, title }: { values: Record<string, unknown>; title?: st
         <Table.Tbody>
           {entries.map(([name, value]) => (
             <Table.Tr key={name}>
-              <Table.Td c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+              <Table.Td c="dimmed" miw={150} style={{ overflowWrap: 'anywhere' }}>
                 {name}
               </Table.Td>
               <Table.Td style={{ overflowWrap: 'anywhere' }}>{formatValue(value)}</Table.Td>

@@ -712,6 +712,11 @@ export interface components {
             engine: "isaaclab" | "mjlab";
             /** Task */
             task: string | null;
+            /**
+             * Task Guessed
+             * @default false
+             */
+            task_guessed: boolean;
             /** Run Id */
             run_id: string | null;
             /** Run Name */

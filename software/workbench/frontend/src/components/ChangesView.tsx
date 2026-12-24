@@ -42,6 +42,11 @@ export function ChangesView({ before, after }: { before: string; after: string |
     <Loaded query={query}>
       {({ settings, files, missing }) => (
         <Stack>
+          {after === null && (
+            <Text size="sm" c="dimmed">
+              只比較任務和學習方法的設定。輪數、環境數、亂數種子和存檔間隔每次啟動都可以不同，所以不列出。
+            </Text>
+          )}
           <Section title={`設定差異（${settings.length}）`}>
             {settings.length === 0 ? (
               <Text size="sm">設定完全相同。</Text>

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 
 from conftest import ISAAC_TASK, settings, wait_for
 
-from workbench.recipe import flatten
+from workbench.recipe import flatten, guess_task
 from workbench.runs import RunLibrary
 from workbench.snapshots import SnapshotStore
 from workbench.sources import CodeFile, CodeIndex, live_files
@@ -63,7 +63,9 @@ def test_current_code_is_explained(client, config):
         {"iteration": 1500, "value": -1.0},
     ]
     sections = {section["id"]: section["terms"] for section in recipe["sections"]}
-    assert [term["group"] for term in sections["observations"]] == ["policy"]
+    [joint_pos] = sections["observations"]
+    assert joint_pos["group"] == "policy"
+    assert place(joint_pos["settings"][0]) == (f"{LIBRARY}/flat_env_cfg.py", 20)
     assert sections["terminations"][0]["params"] == {"limit_angle": 1.22}
     assert sections["terminations"][0]["settings"][0]["line"] == 15
     assert recipe["timing"]["actions_per_second"] == 50
@@ -134,6 +136,8 @@ def test_code_is_saved_with_each_training(client, config):
     # Against the code on disk now, which the second run used too.
     now = client.get(f"/api/runs/{second}/changes").json()
     assert now["files"] == []
+    # The run's own weight is a difference; its number of iterations is not one of the task.
+    assert [change["name"] for change in now["settings"]] == ["env.rewards.air_time.weight"]
 
 
 def test_training_from_a_terminal_is_saved_too(config):
@@ -195,6 +199,9 @@ def make_duck_env_cfg(rough):
     cfg.rewards["pose"].params["std"] = 1
     cfg.rewards["pose"].weight = 0.5
     cfg.rewards["pose"].weight = 1.0
+    for group in ("actor", "critic"):
+        cfg.observations[group].terms["head"] = Obs(func=mdp.head)
+    cfg.observations["actor"].terms["imu"].noise = None
     return cfg
 """
 BASE = """\
@@ -202,6 +209,11 @@ def make_base():
     rewards = {
         "pose": RewardTermCfg(func=mdp.pose, weight=0.0),
         "slip": RewardTermCfg(func=mdp.slip, weight=-1.0),
+    }
+    actor_terms = {"imu": Obs(func=mdp.imu)}
+    critic_terms = {
+        **actor_terms,
+        "height": Obs(func=mdp.height),
     }
     return Cfg(rewards=rewards, terminations={"fell": Done(func=mdp.fell)})
 """
@@ -214,8 +226,8 @@ def test_mjlab_style_settings_are_found(tmp_path):
     ]
     code = CodeIndex(files, {"own.py": MJLAB, "lib.py": BASE}).task("Duck-Flat-HD1910")
 
-    def lines(section, term):
-        return [(r.file, r.line, r.sets_weight) for r in code.settings(section, term)]
+    def lines(section, term, group=None):
+        return [(r.file, r.line, r.sets_weight) for r in code.settings(section, term, group)]
 
     assert lines("rewards", "pose") == [
         ("own.py", 14, True),
@@ -224,7 +236,12 @@ def test_mjlab_style_settings_are_found(tmp_path):
         ("lib.py", 3, True),
     ]
     assert lines("rewards", "slip") == [("lib.py", 4, True)]
-    assert lines("terminations", "fell") == [("lib.py", 6, False)]
+    assert lines("terminations", "fell") == [("lib.py", 11, False)]
+    assert lines("observations", "imu", "actor") == [("own.py", 17, False), ("lib.py", 6, False)]
+    assert lines("observations", "imu", "critic") == [("lib.py", 6, False)]
+    assert lines("observations", "height", "critic") == [("lib.py", 9, False)]
+    assert lines("observations", "height", "actor") == []
+    assert lines("observations", "head", "critic") == [("own.py", 16, False)]
     assert code.override("rewards").line == 10
 
 
@@ -237,6 +254,15 @@ def test_big_and_hidden_files_are_left_out(config):
     (project / "big.json").write_text("x" * 3_000_000)
     names = {file.name for file in live_files(config.engines.isaaclab)}
     assert not {name for name in names if any(w in name for w in ("logs", "secret", "stl", "big"))}
+
+
+def test_task_of_an_mjlab_run_is_guessed():
+    tasks = ["Mjlab-Velocity-Flat-MicroDuck-HD1910", "Mjlab-Velocity-Rough-MicroDuck-HD1910"]
+    flat = {"scene": {"terrain": {"terrain_type": "plane"}}}
+    rough = {"scene": {"terrain": {"terrain_type": "generator"}}}
+    assert guess_task(tasks, "microduck_hd1910_velocity", flat) == tasks[0]
+    assert guess_task(tasks, "microduck_hd1910_velocity", rough) == tasks[1]
+    assert guess_task(tasks, "microduck_hd1910_balance", flat) is None
 
 
 def test_flatten():

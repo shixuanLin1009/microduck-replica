@@ -52,6 +52,7 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
 
 - A run's weights and parameters come from the settings file the training wrote itself. For the code on disk, the workbench runs the engine's Python once to read the task's settings (no simulation, no GPU) and repeats that only after a file changed.
 - A term counts as a penalty when it lowers the score. That includes positive weights on functions that return a negative number, which the workbench recognises only when the function plainly returns minus something.
+- mjlab does not record a run's task. For runs started in a terminal it is guessed from the folder name and the terrain, and the page says so.
 - Places in the code are found by reading the files, not by running them. A weight that is set in an unusual way, such as in a loop, may not be found.
 - What is saved, in `snapshots/` of the state folder (about 3 MB per mjlab run): your task project (`project` in `workbench.toml`), the engine packages it builds on (`libraries`), the git commit and uncommitted changes of both repositories, the command, and the installed package versions. Meshes, checkpoints, hidden files and files over 2 MB are not saved. Uncommitted changes can hold anything you typed into a tracked file, so look before you share a download.
 - A training started here is saved just before it starts. One started in a terminal is saved within seconds of its folder appearing, if the workbench is running; the page lists files that changed in between. Runs older than this feature have settings but no code.
@@ -117,6 +118,10 @@ For page development, run `./start.sh` and, in a second terminal, `npm run dev` 
 | Test of the first, an early and the last checkpoint of one run | 83%, 0% and 0% falls while walking; turn error 0.26, 0.27 and 0.05 rad/s |
 | Over Tailscale: the page answers only on `127.0.0.1` and the Tailscale IP; start page, 3D view, walking and test results open | Works, a second computer also opened the 3D view |
 | Pushes and balls started from the page | Commands accepted; how they look on the page **not confirmed** |
+| Rewards, penalties and their places for the three real tasks, with the uncommitted reward edits (Isaac Lab and mjlab settings read without a GPU) | Works; every weight equals the one in the code it points to |
+| Rewards and real shares of a 20,000-iteration run, and of a run whose reward function was deleted since | Works; the missing function is reported |
+| Saving the code of both engines on the PC | Works; 0.05 s each, copies identical to the files |
+| Saving a training that was started in a terminal | Tested with made-up runs only |
 | `install-service.sh` | **Not run yet** |
 | Long runs with thousands of environments | **Not run yet** |
 | Jobs continuing after you log out | **Not run yet** |

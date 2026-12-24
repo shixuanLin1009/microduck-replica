@@ -76,43 +76,15 @@ class TerminationsCfg:
     fell_over = DoneTerm(func=mdp.fell_over)
 
 
-class BaseEnvCfg:
-    rewards: RewardsCfg = RewardsCfg()
-    curriculum: CurriculumCfg = CurriculumCfg()
-    terminations: TerminationsCfg = TerminationsCfg()
-""",
-    "source/isaaclab_tasks/isaaclab_tasks/contrib/microduck/mdp.py": '''\
-def air_time(env):
-    """Lift the feet."""
-    return in_the_air(env)
+class ObservationsCfg:
+    class PolicyCfg(ObsGroup):
+        joint_pos = ObsTerm(func=mdp.joint_pos)
 
-
-def action_rate_l2(env):
-    return square(env)
-''',
-}
-LIBRARY = {
-    "source/isaaclab_tasks/isaaclab_tasks/__init__.py": "",
-    "source/isaaclab_tasks/isaaclab_tasks/contrib/microduck/__init__.py": "",
-    "source/isaaclab_tasks/isaaclab_tasks/contrib/microduck/flat_env_cfg.py": """\
-from . import mdp
-
-
-class RewardsCfg:
-    track_lin_vel = RewTerm(func=mdp.other, weight=4.0)
-    air_time = RewTerm(func=mdp.air_time, weight=1.0)
-    action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-0.1)
-
-
-class CurriculumCfg:
-    action_rate_weight = CurrTerm(func=mdp.modify)
-
-
-class TerminationsCfg:
-    fell_over = DoneTerm(func=mdp.fell_over)
+    policy: PolicyCfg = PolicyCfg()
 
 
 class BaseEnvCfg:
+    observations: ObservationsCfg = ObservationsCfg()
     rewards: RewardsCfg = RewardsCfg()
     curriculum: CurriculumCfg = CurriculumCfg()
     terminations: TerminationsCfg = TerminationsCfg()

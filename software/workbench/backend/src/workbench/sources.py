@@ -153,8 +153,10 @@ def _chain(node: ast.expr) -> list[str]:
         if isinstance(node, ast.Attribute):
             parts.append(node.attr)
             node = node.value
-        elif isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant):
-            parts.append(str(node.slice.value))
+        elif isinstance(node, ast.Subscript):
+            # An index such as a loop variable can stand for any name.
+            constant = isinstance(node.slice, ast.Constant)
+            parts.append(str(node.slice.value) if constant else "*")
             node = node.value
         elif isinstance(node, ast.Name):
             return [node.id, *parts[::-1]]
@@ -383,17 +385,61 @@ class TaskCode:
                             result += [x for x in self._index._bases(*found) if x not in result]
         return result
 
-    def settings(self, section: str, term: str) -> list[SettingRef]:
+    def _group_classes(self, section: str, group: str) -> list[tuple[_Module, ast.stmt]]:
+        """Isaac Lab: the classes behind ``policy: PolicyCfg = PolicyCfg()`` inside a section."""
+        classes = self._section_classes(section)
+        inner = {
+            item.name: (module, item)
+            for module, node in reversed(classes)
+            for item in node.body
+            if isinstance(item, ast.ClassDef)
+        }
+        result = []
+        for module, node in classes:
+            for item in node.body:
+                if isinstance(item, (ast.Assign, ast.AnnAssign)) and group in _target_names(item):
+                    for name in _names(item):
+                        found = inner.get(name) or self._index._find(module.file.module, name)
+                        if found:
+                            result += [x for x in self._index._bases(*found) if x not in result]
+        return result
+
+    @staticmethod
+    def _group_dict(node: ast.stmt, group: str, term: str) -> list[tuple[ast.AST, bool]]:
+        """mjlab: the entry in ``actor_terms = {...}``, also through ``**actor_terms``."""
+        dicts = {
+            name: item.value
+            for item in ast.walk(node)
+            if isinstance(item, ast.Assign) and isinstance(item.value, ast.Dict)
+            for name in _target_names(item)
+        }
+        queue, seen = [f"{group}_terms"], set()
+        while queue:
+            name = queue.pop(0)
+            if name in seen or name not in dicts:
+                continue
+            seen.add(name)
+            if entries := TaskCode._entries(dicts[name], term):
+                return entries
+            for key, value in zip(dicts[name].keys, dicts[name].values, strict=True):
+                if key is None and isinstance(value, ast.Name):
+                    queue.append(value.id)
+        return []
+
+    def settings(self, section: str, term: str, group: str | None = None) -> list[SettingRef]:
         """Where a term is set. The first one that sets a value is the one that counts."""
         found: list[tuple[_Module, ast.AST, bool]] = []
         for module, node in self._reached:
             here = []
             for item in ast.walk(node):
-                here += self._assignments(item, section, term)
+                here += self._assignments(item, section, term, group)
+            if group:
+                here += self._group_dict(node, group, term)
             # Of statements in one function, the last one counts.
             here.sort(key=lambda pair: -pair[0].lineno)
             found += [(module, item, weight) for item, weight in here]
-        for module, node in self._section_classes(section):
+        classes = self._group_classes(section, group) if group else self._section_classes(section)
+        for module, node in classes:
             for item in node.body:
                 if isinstance(item, (ast.Assign, ast.AnnAssign)) and term in _target_names(item):
                     found.append((module, item, _sets_weight(item)))
@@ -406,11 +452,23 @@ class TaskCode:
         return refs
 
     @staticmethod
-    def _assignments(node: ast.AST, section: str, term: str) -> list[tuple[ast.AST, bool]]:
+    def _assignments(
+        node: ast.AST, section: str, term: str, group: str | None
+    ) -> list[tuple[ast.AST, bool]]:
         if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             for target in targets:
                 chain = _chain(target)
+                if group:
+                    # observations["actor"].terms["imu"] or observations.policy.imu
+                    chain = [part for part in chain if part != "terms"]
+                    if section in chain and chain[chain.index(section) + 1 :][:1] in (
+                        [group],
+                        ["*"],
+                    ):
+                        del chain[chain.index(section) + 1]
+                    else:
+                        continue
                 for i in range(len(chain) - 1):
                     if chain[i : i + 2] == [section, term]:
                         rest = chain[i + 2 :]

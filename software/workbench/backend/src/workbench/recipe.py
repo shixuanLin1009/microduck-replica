@@ -29,6 +29,13 @@ CONTRIBUTION_POINTS = 50
 MAX_DIFF_CHARS = 200_000
 SECTIONS = ("commands", "observations", "actions", "terminations", "curriculum", "events")
 SectionId = Literal["commands", "observations", "actions", "terminations", "curriculum", "events"]
+# A run also records what was worked out while it started, such as paths of the simulated robots,
+# so only these parts can be compared with the settings the code gives.
+_TASK_SETTINGS = re.compile(
+    r"env\.(rewards|commands|observations|actions|terminations|curriculum|events)\..+"
+    r"|env\.(decimation|episode_length_s|sim\.dt|sim\.mujoco\.timestep)"
+    r"|agent\.(?!(max_iterations|save_interval|seed)$).+"
+)
 # Settings that only name or place a run.
 _NOT_SETTINGS = re.compile(
     r"(agent\.(run_name|experiment_name|device|load_\w+|resume)|env\.log_dir)"
@@ -81,6 +88,8 @@ class Timing(BaseModel):
 class Recipe(BaseModel):
     engine: EngineId
     task: str | None
+    # The run did not record its task; this one fits its name and terrain.
+    task_guessed: bool = False
     run_id: str | None
     run_name: str | None
     # Which code the places refer to. "current" for a run means that its own code was not saved.
@@ -221,6 +230,16 @@ def flatten(value: Any, name: str) -> dict[str, JsonValue]:
     return {name: _simplify(value)}
 
 
+def guess_task(tasks: list[str], experiment: str, env: dict) -> str | None:
+    """mjlab does not record a run's task. Its experiment folder and terrain tell which it was."""
+    terrain = (env.get("scene") or {}).get("terrain")
+    kind = terrain.get("terrain_type") if isinstance(terrain, dict) else None
+    words = [word for word in experiment.lower().split("_") if word]
+    ground = "flat" if kind == "plane" else "rough"
+    fitting = [t for t in tasks if all(word in t.lower() for word in [*words, ground])]
+    return fitting[0] if len(fitting) == 1 else None
+
+
 class Recipes:
     def __init__(self, config: Config, runs: RunLibrary, snapshots: SnapshotStore):
         self._config = config
@@ -295,17 +314,25 @@ class Recipes:
     def of_run(self, run_id: str, task: str | None) -> Recipe:
         engine: EngineId = run_id.split("~")[0]
         folder = self._runs.path(run_id)
+        guessed = task is None and (task := self._guess(run_id)) is not None
         saved = self._snapshots.files(run_id)
         files, texts = saved or self._live(engine)
         index = self._index(run_id if saved else self._key(texts), files, texts)
         recipe = self._build(engine, task, folder / "params", index, run_id)
         return recipe.model_copy(
             update={
+                "task_guessed": guessed,
                 "code": "saved" if saved else "current",
                 "run_id": run_id,
                 "run_name": folder.name,
             }
         )
+
+    def _guess(self, run_id: str) -> str | None:
+        folder = self._runs.path(run_id)
+        env = read_yaml(folder / "params" / "env.yaml")
+        tasks = engine_config(self._config, run_id.split("~")[0]).tasks
+        return guess_task(tasks, folder.parent.name, env)
 
     @staticmethod
     def _key(texts: dict[str, str]) -> str:
@@ -326,14 +353,14 @@ class Recipes:
         steps = agent.get("num_steps_per_env")
         steps = steps if isinstance(steps, int) and steps > 0 else None
 
-        def base(section: str, name: str, term: dict) -> dict:
+        def base(section: str, name: str, term: dict, group: str | None = None) -> dict:
             function = _function(term)
             return {
                 "name": name,
                 "params": _params(term),
                 "function": function,
                 "code": index.function(function) if function else None,
-                "settings": code.settings(section, name),
+                "settings": code.settings(section, name, group),
             }
 
         schedules, sections = {}, []
@@ -347,7 +374,7 @@ class Recipes:
                 mode = term.get("mode")
                 terms.append(
                     Term(
-                        **base(section, name, term),
+                        **base(section, name, term, group),
                         group=group,
                         mode=mode if isinstance(mode, str) else None,
                         stages=stages,
@@ -428,6 +455,7 @@ class Recipes:
         first = self._runs.path(before) / "params"
         old = self._snapshots.files(before)
         if after is None:
+            task = task or self._guess(before)
             if task is None:
                 raise SettingsError("不知道這筆訓練的任務，所以不能和目前的程式碼比較")
             new = self._live(engine)
@@ -437,7 +465,11 @@ class Recipes:
             second = self._runs.path(after) / "params"
         missing = [run for run, code in ((before, old), (after, new)) if run and code is None]
         return Comparison(
-            settings=self._changed_settings(first, second),
+            settings=[
+                change
+                for change in self._changed_settings(first, second)
+                if after is not None or _TASK_SETTINGS.fullmatch(change.name)
+            ],
             files=self._changed_files(old, new) if old and new else None,
             missing=missing,
         )
