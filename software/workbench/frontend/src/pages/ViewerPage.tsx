@@ -2,7 +2,7 @@ import { Button, Group, Select, Stack, Text, Title } from '@mantine/core';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 
-import { useEngines, useOpenViewer, useRun, useRuns, useViewer } from '../api/client';
+import { useEngines, useOpenViewer, useRun, useRuns, useViewer, type View } from '../api/client';
 import { Loaded, Section, showError } from '../components/common';
 import { Player } from '../components/Player';
 
@@ -15,7 +15,7 @@ export function ViewerPage() {
       <Loaded query={viewer}>
         {(view) => (
           <>
-            <OpenForm key={search.toString()} open={view !== null} />
+            <OpenForm key={search.toString()} view={view} />
             {view && <Player view={view} />}
           </>
         )}
@@ -24,12 +24,12 @@ export function ViewerPage() {
   );
 }
 
-function OpenForm({ open }: { open: boolean }) {
+function OpenForm({ view }: { view: View | null }) {
   const [search] = useSearchParams();
   const runs = useRuns();
   const engines = useEngines();
   const start = useOpenViewer();
-  const [runId, setRunId] = useState(search.get('run'));
+  const [runId, setRunId] = useState(search.get('run') ?? view?.settings.checkpoint.run_id ?? null);
   const [file, setFile] = useState(search.get('checkpoint'));
   const [chosenTask, setTask] = useState<string | null>(null);
 
@@ -83,11 +83,12 @@ function OpenForm({ open }: { open: boolean }) {
           <Select label="任務" w={330} data={tasks} value={chosenTask} onChange={setTask} />
         )}
         <Button onClick={submit} loading={start.isPending} disabled={!checkpoint || !task}>
-          {open ? '改播這個' : '開啟 3D'}
+          {view ? '改播這個' : '開啟 3D'}
         </Button>
       </Group>
       <Text size="xs" c="dimmed" mt="xs">
-        播放會用到 GPU，和訓練同時進行時兩邊都可能變慢。看完請按「關閉」。在畫面裡用滾輪拉近，拖曳旋轉。
+        一次只能開一個 3D 畫面，所有打開這個網頁的人看到並操控同一隻機器人。看完請按「關閉」。
+        在畫面裡用滾輪拉近，拖曳旋轉。
         推力和丟球只有 Isaac Lab 的紀錄可以用；mjlab 要在畫面裡的 Commands 勾選 Enable 來指定速度。
       </Text>
     </Section>

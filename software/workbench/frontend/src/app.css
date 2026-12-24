@@ -73,3 +73,20 @@
     order: 3;
   }
 }
+
+.picture {
+  display: block;
+  width: 100%;
+  height: 60vh;
+  border: 0;
+  border-radius: var(--mantine-radius-md);
+}
+
+/* The controls are beside the picture from here on. It stays in sight while they scroll. */
+@media (min-width: 75em) {
+  .picture {
+    position: sticky;
+    top: 72px;
+    height: calc(100dvh - 150px);
+  }
+}

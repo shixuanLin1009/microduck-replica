@@ -246,7 +246,7 @@ function JobForm(props: {
             <Stack>
               <Switch
                 label="訓練時播放走路畫面"
-                description="在另一個模擬裡播放最新的檢查點，會多用一些 GPU"
+                description="在另一個模擬裡播放最新的檢查點，會多用一些電腦資源"
                 {...form.getInputProps('watch', { type: 'checkbox' })}
               />
               <Switch

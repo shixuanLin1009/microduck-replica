@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 WORKBENCH_DIR = Path(__file__).resolve().parents[3]
 REPO_ROOT = WORKBENCH_DIR.parents[1]
+# Linux refuses longer paths for Unix sockets, and the 3D view takes its commands through one.
+MAX_SOCKET_PATH = 107
 
 
 class _Section(BaseModel):
@@ -107,6 +109,11 @@ class Config(_Section):
         ):
             setattr(section, name, absolute(getattr(section, name)))
         self.models.folders = [absolute(folder) for folder in self.models.folders]
+        socket = self.server.state_dir / "viewer" / "control.sock"
+        if (excess := len(bytes(socket)) - MAX_SOCKET_PATH) > 0:
+            raise ValueError(
+                f"state_dir is {excess} bytes too long for the 3D view: {self.server.state_dir}"
+            )
         return self
 
 
