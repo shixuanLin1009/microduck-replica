@@ -54,6 +54,8 @@ For page development, run `./start.sh` and, in a second terminal, `npm run dev` 
 | Backend tests, page tests, browser test with a stand-in trainer | Pass |
 | Curves and comparison with three real Isaac Lab runs (up to 20,000 iterations) | Works |
 | Real mjlab training with this command form (16 environments, 2 iterations, CPU) | Works |
-| Real Isaac Lab training started from the page | **Not run yet** |
-| Jobs as systemd user services, and surviving a workbench restart that way | **Not run yet** |
-| GPU readings on a real NVIDIA card | **Not run yet** |
+| Isaac Lab and mjlab training on an RTX 5090, started through the API (64 environments, 5 iterations each) | Works |
+| Jobs as systemd user services, surviving a workbench restart, and stopping cleanly | Works |
+| GPU readings match `nvidia-smi` | Yes |
+| Long runs with thousands of environments | **Not run yet** |
+| Jobs continuing after you log out | **Not run yet** |

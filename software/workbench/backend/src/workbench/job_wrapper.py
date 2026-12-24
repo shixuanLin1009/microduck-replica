@@ -21,13 +21,17 @@ def main(job_dir: Path) -> int:
     for number in (signal.SIGINT, signal.SIGTERM):
         signal.signal(number, lambda *_: None)
 
-    spec = json.loads((job_dir / "spec.json").read_text(encoding="utf-8"))
+    spec_file = job_dir / "spec.json"
+    spec = json.loads(spec_file.read_text(encoding="utf-8"))
+    environment = spec.pop("env")
+    # The environment can hold tokens, so it does not stay on disk once it has been read.
+    spec_file.write_text(json.dumps(spec, indent=2), encoding="utf-8")
     with (job_dir / "output.log").open("ab", buffering=0) as log:
         try:
             code = subprocess.Popen(
                 spec["argv"],
                 cwd=spec["cwd"],
-                env=spec["env"],
+                env=environment,
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=subprocess.STDOUT,

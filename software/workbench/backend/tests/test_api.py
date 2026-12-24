@@ -90,6 +90,7 @@ def test_continue_from_checkpoint(client, config):
     job_id = create(client, name="more", checkpoint=checkpoint)
     wait_for(client, job_id, "completed")
     spec = json.loads((config.server.state_dir / "jobs" / str(job_id) / "spec.json").read_text())
+    assert "env" not in spec  # it can hold tokens
     path = spec["argv"][spec["argv"].index("--checkpoint") + 1]
     assert path.endswith("_test_run_wb1/model_5.pt")
 
