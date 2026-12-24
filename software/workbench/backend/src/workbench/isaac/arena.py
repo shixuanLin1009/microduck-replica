@@ -54,6 +54,8 @@ from isaaclab_tasks.utils import resolve_task_config, setup_preset_cli
 
 CAMERA_OFFSET = (0.46, -0.38, 0.24)
 CAMERA_TARGET_HEIGHT = 0.14
+# Everything drawn in the 3D view is below one of these.
+SCENE_NODES = ("/model", "/Visuals", "/workbench")
 FALLEN_ANGLE = math.radians(70)
 SECONDS_DOWN_BEFORE_RESET = 1.5
 STATUS_INTERVAL_S = 0.25
@@ -191,6 +193,8 @@ def prepare_play(env_cfg) -> None:
     # ``--viz viser`` has already put the viewer into these settings, so do not replace them.
     (view,) = env_cfg.sim.visualizer_cfgs
     view.eye, view.lookat = CAMERA_OFFSET, (0.0, 0.0, CAMERA_TARGET_HEIGHT)
+    # The plots are folded away in the page, but were most of what is sent to the browser.
+    view.enable_live_plots = False
 
 
 def newest_checkpoint(folder: Path) -> Path | None:
@@ -261,7 +265,7 @@ class Player:
         self.next_ball = dict.fromkeys(BALLS, 0)
         self.reset_wanted = False
         self.smooth = torch.zeros(3)
-        self.camera_follows = True
+        self.follows = True
         self.checkpoint: Path | None = None
         args.control.unlink(missing_ok=True)
         self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
@@ -270,11 +274,23 @@ class Player:
         self.socket.setblocking(False)
 
         visualizer = env.unwrapped.sim.visualizers[0]
-        visualizer._pending_camera_pose = None  # it would point at the start, not at the robot
-        self.server = visualizer._viewer.server
+        visualizer._pending_camera_pose = None  # it would replace the view set below
+        viewer = visualizer._viewer
+        viewer.picking_enabled = False  # Isaac Lab does not pass the clicks on to the robot
+        target, up = (0.0, 0.0, CAMERA_TARGET_HEIGHT), (0.0, 0.0, 1.0)
+        # The first view of every browser that connects.
+        viewer._set_camera_request(np.array(CAMERA_OFFSET), np.array(target), np.array(up))
+        self.server = viewer.server
         self.server.gui.configure_theme(control_layout="collapsible", show_share_button=False)
-        self.camera_at = self._target()
-        self.opened: dict[int, float] = {}  # when each viewer connected
+        self.scene = [self.server.scene.add_frame(name, show_axes=False) for name in SCENE_NODES]
+        # Inside the viewer's frame, so that the browser moves the robot and the ground together.
+        end_frame = viewer.end_frame
+
+        def follow_and_end_frame() -> None:
+            self._follow()
+            end_frame()
+
+        viewer.end_frame = follow_and_end_frame
 
     def load(self, checkpoint: Path) -> None:
         self.runner.load(str(checkpoint), map_location=self.runner.device)
@@ -284,36 +300,16 @@ class Player:
 
     # Camera -----------------------------------------------------------------------------------
 
-    def _target(self) -> np.ndarray:
-        """The point to look at. Its height is fixed, because the body bobs up and down."""
-        target = self.robot.asset.data.root_link_pos_w.torch[0].cpu().numpy().astype(float)
-        target[2] = CAMERA_TARGET_HEIGHT
-        return target
-
     def _follow(self) -> None:
-        """Move each viewer along with the robot, from the direction that viewer chose.
+        """Slide the scene so that the robot stays at the origin.
 
-        Only that direction is read back: a browser reports its position late, so adding each
-        step to the reported position would leave the robot behind.
+        The browser's camera is left alone: moving it from here would be choppy, and would fight
+        with the visitor who turns or zooms it.
         """
-        target = self._target()
-        moved = np.linalg.norm(target - self.camera_at) > 0.03
-        if moved:
-            self.camera_at = target
-        clients = self.server.get_clients()
-        # A new page also reports its own first view for a moment, so insist for a second.
-        now = time.monotonic()
-        self.opened = {key: self.opened.get(key, now) for key in clients}
-        for key, client in clients.items():
-            camera = client.camera
-            if now - self.opened[key] < 1.0:
-                offset = np.array(CAMERA_OFFSET) - (0.0, 0.0, CAMERA_TARGET_HEIGHT)
-            elif moved and self.camera_follows:
-                offset = camera.position - camera.look_at
-            else:
-                continue
-            camera.position = target + offset
-            camera.look_at = target
+        if self.follows:
+            x, y, _ = self.robot.asset.data.root_link_pos_w.torch[0].tolist()
+            for node in self.scene:
+                node.position = (-x, -y, 0.0)
 
     # Messages ---------------------------------------------------------------------------------
 
@@ -347,9 +343,7 @@ class Player:
             case "reset":
                 self.reset_wanted = True
             case "camera":
-                self.camera_follows = message["follow"]
-                if self.camera_follows:
-                    self.opened.clear()  # start again from the first view
+                self.follows = message["follow"]
 
     def _walk(self, *velocity: float) -> None:
         self.robot.command.target[:] = torch.tensor(velocity, device=self.robot.device)
@@ -421,7 +415,6 @@ class Player:
             self.policy.reset(torch.ones_like(dones))
             self.reset_wanted, self.down_for = False, 0.0
         self.smooth += 0.05 * (self.robot.velocity()[0].cpu() - self.smooth)
-        self._follow()
         return obs
 
     def _new_checkpoint(self) -> None:
@@ -545,6 +538,9 @@ def score(env, policy) -> dict:
 
 def main() -> None:
     args = parse_args()
+    if args.mode == "play":
+        # One robot runs in real time on the CPU, also while other programs fill the GPU.
+        args.device = "cpu"
     load_external_tasks()  # the MicroDuck tasks; Isaac Lab's own commands do this too
     checkpoint = newest_checkpoint(args.follow) if args.follow else Path(args.checkpoint)
     if checkpoint is None:

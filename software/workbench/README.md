@@ -110,4 +110,4 @@ For page development, run `./start.sh` and, in a second terminal, `npm run dev` 
 | Long runs with thousands of environments | **Not run yet** |
 | Jobs continuing after you log out | **Not run yet** |
 
-Known limits: of the trunk only a plate at the back collides, so balls sink into the shell before they bounce, and a light ball at 8 m/s can pass partly through. The view runs slower than real time while other programs fill the GPU or CPU (0.63 times was seen). With the camera following, the robot was once seen near the edge of the picture; the cause is not known.
+Known limits: of the trunk only a plate at the back collides, so balls sink into the shell before they bounce, and a light ball at 8 m/s can pass partly through. The view simulates on the CPU, at 0.98 times real speed on average while other programs filled the GPU (0.36 times on the GPU); several visitors at once, and watching a training this way, have not been tried since that change. The red line of a push stays where the push started.
