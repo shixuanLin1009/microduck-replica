@@ -24,6 +24,7 @@ from .engines import (
 from .launcher import ANSI, Launcher, write_spec
 from .runs import RunLibrary
 from .scores import Scorer, ScoreSettings
+from .snapshots import SnapshotStore
 from .viewer import Viewer
 
 log = logging.getLogger(__name__)
@@ -100,12 +101,14 @@ class JobQueue:
         launcher: Launcher,
         viewer: Viewer,
         scorer: Scorer,
+        snapshots: SnapshotStore,
     ):
         self._config = config
         self._runs = runs
         self._launcher = launcher
         self._viewer = viewer
         self._scorer = scorer
+        self._snapshots = snapshots
         self._jobs_dir = config.server.state_dir / "jobs"
         self._jobs_dir.mkdir(parents=True, exist_ok=True)
         self._db: Engine = create_engine(f"sqlite:///{config.server.state_dir / 'workbench.db'}")
@@ -135,6 +138,7 @@ class JobQueue:
             try:
                 self.tick()
                 self._scorer.tick()
+                self._snapshots.tick()
             except Exception:
                 log.exception("Job queue step failed; trying again")
             self._wake.wait(1.0)
@@ -158,6 +162,8 @@ class JobQueue:
         settings = TrainSettings.model_validate_json(job.settings)
         if job.run_id is None:
             job.run_id = self._runs.find_by_suffix(settings.engine, run_name(settings, job.id))
+            if job.run_id:
+                self._snapshots.attach(job.id, job.run_id)
         if self._launcher.alive(job.handle):
             if settings.watch and settings.engine == "isaaclab" and job.run_id:
                 self._show(job, settings)
@@ -211,9 +217,14 @@ class JobQueue:
         try:
             if problem := engine_problem(self._config, settings.engine):
                 raise SettingsError(problem)
+            name = run_name(settings, job.id)
             argv, extra_env = build_command(
-                self._config, settings, run_name(settings, job.id), self._checkpoint(settings)
+                self._config, settings, name, self._checkpoint(settings)
             )
+            try:
+                self._snapshots.before_job(job.id, name, settings.engine, argv, extra_env)
+            except OSError:  # such as a full disk; the training itself can still work
+                log.exception("Could not save the code of job %s", job.id)
             folder = self._dir(job.id)
             write_spec(folder, argv, engine_config(self._config, settings.engine).root, extra_env)
             job.handle = self._launcher.start(str(job.id), folder)

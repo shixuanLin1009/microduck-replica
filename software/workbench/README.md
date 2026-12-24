@@ -5,6 +5,8 @@ A web page for training and 3D work on your own PC. It never talks to a robot or
 - **Train:** start, queue and stop Isaac Lab and mjlab runs, watch curves and logs, compare runs, and continue from a checkpoint. Runs started from a terminal are listed too.
 - **Watch and steer:** see the simulated robot walk while it trains, or open any checkpoint. For Isaac Lab runs you can tell it where to walk, push it and throw balls at it.
 - **Test:** every finished Isaac Lab training is tested: does it follow walking commands, and does it stay up when pushed. The results are on the run's page.
+- **Understand:** the 訓練邏輯 page lists every reward and penalty of the running training, of the code on disk or of an earlier run, with its real share of the score, its function, and the file and line where you change it.
+- **Look back:** the code and settings of every training are saved when it starts, and two trainings can be compared.
 - **Printed parts:** turn, measure and download the parts in your 3MF and STL files. The files are never changed.
 
 Video, ONNX export and editing parts are not in it yet.
@@ -45,6 +47,15 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
       viser==1.0.30 msgspec==0.20.0 zstandard==0.25.0
   ```
 - mjlab does not record a run's task, so for runs started in a terminal you choose it.
+
+## Rewards, penalties and saved code
+
+- A run's weights and parameters come from the settings file the training wrote itself. For the code on disk, the workbench runs the engine's Python once to read the task's settings (no simulation, no GPU) and repeats that only after a file changed.
+- A term counts as a penalty when it lowers the score. That includes positive weights on functions that return a negative number, which the workbench recognises only when the function plainly returns minus something.
+- Places in the code are found by reading the files, not by running them. A weight that is set in an unusual way, such as in a loop, may not be found.
+- What is saved, in `snapshots/` of the state folder (about 3 MB per mjlab run): your task project (`project` in `workbench.toml`), the engine packages it builds on (`libraries`), the git commit and uncommitted changes of both repositories, the command, and the installed package versions. Meshes, checkpoints, hidden files and files over 2 MB are not saved. Uncommitted changes can hold anything you typed into a tracked file, so look before you share a download.
+- A training started here is saved just before it starts. One started in a terminal is saved within seconds of its folder appearing, if the workbench is running; the page lists files that changed in between. Runs older than this feature have settings but no code.
+- Snapshots are never deleted automatically.
 
 ## The test
 

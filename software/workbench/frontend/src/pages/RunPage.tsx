@@ -2,9 +2,11 @@ import { Badge, Button, Code, Group, Stack, Table, Tabs, Text, Title } from '@ma
 import { useMemo } from 'react';
 import { Link, useParams } from 'react-router';
 
-import { isActive, type Schemas, useJobs, useRun } from '../api/client';
+import { isActive, type Schemas, useJobs, useRun, useRunRecipe } from '../api/client';
 import { Loaded } from '../components/common';
+import { RecipeView } from '../components/RecipeView';
 import { RunCharts } from '../components/RunCharts';
+import { SavedCode } from '../components/SavedCode';
 import { ScorePanel } from '../components/ScorePanel';
 import { formatTime } from '../lib/time';
 
@@ -42,6 +44,11 @@ export function RunPage() {
   );
 }
 
+function Logic({ runId, live }: { runId: string; live: boolean }) {
+  const query = useRunRecipe(runId, live);
+  return <Loaded query={query}>{(recipe) => <RecipeView recipe={recipe} />}</Loaded>;
+}
+
 function RunTabs({ detail, live }: { detail: Schemas['RunDetail']; live: boolean }) {
   const { summary, tags } = detail;
   // Keeps the charts from redrawing when a poll returns the same tags.
@@ -56,6 +63,8 @@ function RunTabs({ detail, live }: { detail: Schemas['RunDetail']; live: boolean
         <Tabs.Tab value="score">評估</Tabs.Tab>
         <Tabs.Tab value="charts">曲線</Tabs.Tab>
         <Tabs.Tab value="checkpoints">檢查點（{detail.checkpoints.length}）</Tabs.Tab>
+        <Tabs.Tab value="logic">訓練邏輯</Tabs.Tab>
+        <Tabs.Tab value="code">程式碼</Tabs.Tab>
         <Tabs.Tab value="settings">設定</Tabs.Tab>
       </Tabs.List>
       <Tabs.Panel value="score">
@@ -102,6 +111,12 @@ function RunTabs({ detail, live }: { detail: Schemas['RunDetail']; live: boolean
             ))}
           </Table.Tbody>
         </Table>
+      </Tabs.Panel>
+      <Tabs.Panel value="logic">
+        <Logic runId={summary.id} live={live} />
+      </Tabs.Panel>
+      <Tabs.Panel value="code">
+        <SavedCode run={summary} />
       </Tabs.Panel>
       <Tabs.Panel value="settings">
         <Stack>

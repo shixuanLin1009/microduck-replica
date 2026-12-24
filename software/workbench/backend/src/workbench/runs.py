@@ -199,6 +199,11 @@ class RunLibrary:
                 )
         return result
 
+    def last_values(self, run_id: str, prefix: str, count: int) -> dict[str, list[float]]:
+        """The newest points of every curve whose name starts with ``prefix``."""
+        scalars = self._scalars.load(self.path(run_id))
+        return {t: list(s.values[-count:]) for t, s in scalars.items() if t.startswith(prefix)}
+
     def _summary(self, engine: EngineId, path: Path) -> RunSummary:
         run_id = self.run_id(engine, path)
         events = list(path.glob("events.out.tfevents.*"))

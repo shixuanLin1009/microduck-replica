@@ -1,7 +1,7 @@
 // Clicks through the whole app in a real browser, with a stand-in for the training engines.
 //   npm run build && npm run e2e
 // Set CHROMIUM to a browser binary, and SHOTS to a folder to keep screenshots.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,6 +19,7 @@ mkdirSync(join(work, 'mjlab'));
 const python = join(backend, '.venv/bin/python');
 const fake = join(backend, 'tests/fake_train.py');
 const fakePlay = join(backend, 'tests/fake_play.py');
+execFileSync(python, [join(backend, 'tests/fake_project.py'), isaac, join(work, 'project')]);
 const engine = (id, root) =>
   `[engines.${id}]\nroot = ${JSON.stringify(root)}\ncommand = ${JSON.stringify([python, fake, id])}\n` +
   `play_command = ${JSON.stringify([python, fakePlay])}\n`;
@@ -141,6 +142,35 @@ try {
   assert.equal(await page.locator('canvas').count(), 2);
   await shot('compare-small');
 
+  // What changed between the two, in the settings and in the code.
+  await page.getByRole('tab', { name: '設定與程式碼差異' }).click();
+  await page.getByRole('row', { name: 'env.rewards.air_time.weight 3 1.5' }).waitFor();
+  await page.getByText('程式碼完全相同').waitFor();
+
+  // How it is trained: from the code on disk, and from a run with its saved code.
+  await page.getByRole('link', { name: '訓練邏輯' }).click();
+  await page.getByText('獎勵（加分）').waitFor();
+  await page.getByText('懲罰（扣分）').waitFor();
+  await shot('logic');
+  await page.getByRole('button', { name: /跟上前後左右速度/ }).click();
+  await page.getByText('Follow the commanded walking speed').waitFor();
+  await shot('logic-open');
+  await page.getByText('microduck_hd1910_isaaclab/env_cfg.py:9').first().waitFor();
+  await page.getByRole('button', { name: /動作變化太快/ }).click();
+  await page.getByText('要改的是排程').waitFor();
+  await page.goto(`${URL}/runs`);
+  await page.getByRole('link', { name: /slow_airtime/ }).click();
+  await page.getByRole('tab', { name: '訓練邏輯' }).click();
+  await page.getByText('實際得分').waitFor();
+  await page.getByRole('tab', { name: '程式碼' }).click();
+  await page.getByText('在訓練開始前一刻').waitFor();
+  await page.getByRole('combobox', { name: '查看檔案' }).click();
+  await page.getByRole('option', { name: /rewards\.py/ }).click();
+  await page.getByText('def track_lin_vel').waitFor();
+  await page.getByRole('button', { name: '和電腦上目前的程式碼比較' }).click();
+  await page.getByText('程式碼完全相同').waitFor();
+  await shot('saved-code');
+
   // Continue from a checkpoint.
   await page.goto(`${URL}/runs`);
   await page.getByRole('link', { name: /baseline_smoke/ }).click();
@@ -190,7 +220,7 @@ try {
   }
 
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ['/', '/home', '/new', '/runs', '/jobs/2', '/viewer', '/parts']) {
+  for (const path of ['/', '/home', '/new', '/runs', '/logic', '/jobs/2', '/viewer', '/parts']) {
     await page.goto(URL + path);
     await page.waitForTimeout(800);
     const overflow = await page.evaluate(

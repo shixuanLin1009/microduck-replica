@@ -18,3 +18,58 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+
+.source {
+  max-height: 60vh;
+  overflow: auto;
+  white-space: pre;
+}
+
+.patch {
+  margin: 0;
+  padding: 8px;
+  font: 12px/1.5 ui-monospace, "DejaVu Sans Mono", monospace;
+  background: light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-8));
+}
+
+.patch-head {
+  opacity: 0.7;
+}
+
+.patch-add {
+  background: light-dark(var(--mantine-color-green-1), rgb(43 138 62 / 35%));
+}
+
+.patch-remove {
+  background: light-dark(var(--mantine-color-red-1), rgb(201 42 42 / 35%));
+}
+
+.reward-row {
+  display: grid;
+  grid-template-columns: minmax(0, 220px) minmax(0, 1fr) 110px;
+  gap: 12px;
+  align-items: center;
+  padding-right: 8px;
+}
+
+.reward-bar {
+  height: 10px;
+}
+
+.reward-bar > span {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: 0 4px 4px 0;
+}
+
+@media (max-width: 48em) {
+  .reward-row {
+    grid-template-columns: minmax(0, 1fr) 96px;
+  }
+
+  .reward-bar {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+}

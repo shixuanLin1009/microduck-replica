@@ -2,6 +2,7 @@ import sys
 import time
 from pathlib import Path
 
+import fake_project
 import pytest
 from fastapi.testclient import TestClient
 
@@ -24,6 +25,7 @@ def config(tmp_path) -> Config:
             "command": [sys.executable, str(FAKE), engine],
             "play_command": [sys.executable, str(FAKE_PLAY)],
         }
+    fake_project.write(tmp_path / "isaaclab", tmp_path / "project")
     server = {"state_dir": tmp_path / "state", "launcher": "process"}
     return Config.model_validate(
         {"server": server, "engines": engines, "models": {"folders": [tmp_path / "cad"]}}
