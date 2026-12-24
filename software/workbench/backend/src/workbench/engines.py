@@ -17,6 +17,11 @@ ENGINE_LABELS: dict[EngineId, str] = {"isaaclab": "Isaac Lab", "mjlab": "mjlab"}
 
 ARENA = Path(__file__).with_name("isaac") / "arena.py"
 
+DUMP_CONFIG: dict[EngineId, Path] = {
+    "isaaclab": Path(__file__).with_name("isaac") / "dump_config.py",
+    "mjlab": Path(__file__).with_name("mjlab_env") / "dump_config.py",
+}
+
 # Read by the HD-1910 tasks of both engines.
 MASS_ENV_VAR = "MICRODUCK_HD1910_MASS_KG"
 
@@ -192,6 +197,15 @@ def build_score_command(config: Config, task: str, checkpoint: Path, output: Pat
         "--output",
         str(output),
     ]
+
+
+def build_dump_command(config: Config, engine: EngineId, task: str, output: Path) -> list[str]:
+    """Write the settings that the task's code gives right now."""
+    check_task(config, engine, task)
+    command = list(engine_config(config, engine).play_command)
+    if engine == "mjlab" and command[-1] == "play":
+        command[-1] = "python"
+    return [*command, str(DUMP_CONFIG[engine]), "--task", task, "--output", str(output)]
 
 
 def run_environment(run: Path) -> dict[str, str]:

@@ -36,6 +36,8 @@ def test_job_runs_and_its_results_can_be_read(client):
         "track_lin_vel": False,
         "air_time": False,
         "action_rate_l2": True,
+        "head_bias": False,
+        "gone": False,
     }
     tags = {"tag": ["Training/mean_reward", "Loss/value", "missing"]}
     reward, loss = client.get(f"/api/runs/{run['id']}/metrics", params=tags).json()
@@ -116,6 +118,8 @@ def test_reward_defaults_skip_runs_that_changed_them(client):
         "track_lin_vel",
         "air_time",
         "action_rate_l2",
+        "head_bias",
+        "gone",
     }
 
 

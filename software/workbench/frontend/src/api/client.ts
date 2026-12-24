@@ -89,6 +89,51 @@ export const useRewardDefaults = (engine: EngineId, task: string) =>
     enabled: Boolean(task),
   });
 
+export const useCurrentRecipe = (engine: EngineId, task: string) =>
+  useQuery({
+    queryKey: ['recipe', engine, task],
+    queryFn: () => unwrap(client.GET('/api/recipe', { params: { query: { engine, task } } })),
+    retry: false,
+  });
+
+export const useRunRecipe = (id: string, live = false) =>
+  useQuery({
+    queryKey: ['runs', id, 'recipe'],
+    queryFn: () =>
+      unwrap(client.GET('/api/runs/{run_id}/recipe', { params: { path: { run_id: id } } })),
+    refetchInterval: live ? 15_000 : false,
+  });
+
+export const useRunCode = (id: string) =>
+  useQuery({
+    queryKey: ['runs', id, 'code'],
+    queryFn: () =>
+      unwrap(client.GET('/api/runs/{run_id}/code', { params: { path: { run_id: id } } })),
+  });
+
+export const useSavedFile = (id: string, name: string) =>
+  useQuery({
+    queryKey: ['runs', id, 'code', name],
+    queryFn: () =>
+      unwrap(
+        client.GET('/api/runs/{run_id}/code/file', {
+          params: { path: { run_id: id }, query: { name } },
+        }),
+      ),
+    staleTime: Infinity,
+  });
+
+export const useChanges = (before: string, after: string | null) =>
+  useQuery({
+    queryKey: ['runs', before, 'changes', after],
+    queryFn: () =>
+      unwrap(
+        client.GET('/api/runs/{run_id}/changes', {
+          params: { path: { run_id: before }, query: { after } },
+        }),
+      ),
+  });
+
 export const fetchLog = (id: number, offset: number | undefined) =>
   unwrap(
     client.GET('/api/jobs/{job_id}/log', {

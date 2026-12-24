@@ -22,6 +22,10 @@ tasks = [
   "Replica-Velocity-Flat-MicroDuck-HD1910",
   "Replica-Velocity-Rough-MicroDuck-HD1910",
 ]
+# Your own task package, and the engine packages it builds on. Both are looked up where the
+# engine's Python finds them, and saved with every run.
+project = "microduck_hd1910_isaaclab"
+libraries = ["isaaclab_tasks.contrib.microduck", "isaaclab_assets.robots.microduck", "isaaclab.envs.mdp"]
 
 [engines.mjlab]
 # Relative paths start at the repository root.
@@ -32,6 +36,8 @@ tasks = [
   "Mjlab-Velocity-Flat-MicroDuck-HD1910",
   "Mjlab-Velocity-Rough-MicroDuck-HD1910",
 ]
+project = "mjlab_microduck"
+libraries = ["mjlab.tasks.velocity", "mjlab.envs.mdp"]
 
 [models]
 # Searched for .3mf and .stl files, including subfolders. Files are only read.

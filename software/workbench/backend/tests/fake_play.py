@@ -11,6 +11,7 @@ import socket
 import sys
 from pathlib import Path
 
+from fake_train import AGENT_YAML, ENV_YAML
 from websockets.asyncio.server import serve
 from websockets.datastructures import Headers
 from websockets.http11 import Response
@@ -96,6 +97,13 @@ async def robot(control: str, status: str):
 
 
 async def main():
+    if sys.argv[1].endswith("dump_config.py"):
+        folder = Path(option("--output"))
+        (folder / "env.yaml").write_text(ENV_YAML)
+        (folder / "agent.yaml").write_text(AGENT_YAML)
+        with (folder.parent / "dumps").open("a") as counter:
+            counter.write("x")
+        return
     if (option("--checkpoint") or option("--checkpoint-file") or "").endswith("model_0.pt"):
         raise SystemExit("cannot load this checkpoint")
     if "score" in sys.argv:

@@ -20,8 +20,10 @@ from .jobs import JobQueue, JobView, LogChunk
 from .launcher import make_launcher
 from .models import ModelDetail, ModelError, ModelFile, ModelLibrary
 from .proxy import make_router
+from .recipe import Comparison, Recipe, Recipes
 from .runs import MetricSeries, RewardTerm, RunDetail, RunLibrary, RunSummary
 from .scores import Scorer, ScoreSettings, ScoreView
+from .snapshots import SnapshotStore, SnapshotView
 from .system import SystemStatus, read_system
 from .viewer import Command, Viewer, ViewerSettings, ViewerView, accepts
 
@@ -59,7 +61,9 @@ def create_app(config: Config, frontend: Path = FRONTEND, tailscale: str | None 
     launcher = make_launcher(config.server.launcher)
     viewer = Viewer(config, runs, launcher)
     scorer = Scorer(config, runs, launcher)
-    jobs = JobQueue(config, runs, launcher, viewer, scorer)
+    snapshots = SnapshotStore(config, runs)
+    recipes = Recipes(config, runs, snapshots)
+    jobs = JobQueue(config, runs, launcher, viewer, scorer, snapshots)
     models = ModelLibrary(config)
 
     @asynccontextmanager
@@ -166,6 +170,41 @@ def create_app(config: Config, frontend: Path = FRONTEND, tailscale: str | None 
         max_points: Annotated[int, Query(ge=10, le=5000)] = 800,
     ) -> list[MetricSeries]:
         return runs.metrics(run_id, tag, max_points)
+
+    def task_of(run_id: str) -> str | None:
+        return with_tasks([runs.detail(run_id).summary])[0].task
+
+    @app.get("/api/recipe")
+    def current_recipe(engine: EngineId, task: str) -> Recipe:
+        """How the code on disk now would train. Slow after a change to the code."""
+        return recipes.current(engine, task)
+
+    @app.get("/api/runs/{run_id}/recipe")
+    def run_recipe(run_id: str) -> Recipe:
+        return recipes.of_run(run_id, task_of(run_id))
+
+    @app.get("/api/runs/{run_id}/code")
+    def run_code(run_id: str) -> SnapshotView:
+        """The code that was saved when the run started."""
+        return snapshots.view(run_id)
+
+    @app.get("/api/runs/{run_id}/code/file")
+    def run_code_file(run_id: str, name: str) -> str:
+        return snapshots.text(run_id, name)
+
+    @app.get("/api/runs/{run_id}/code.zip", response_class=Response)
+    def run_code_archive(run_id: str) -> Response:
+        name = run_id.split("~")[-1]
+        return Response(
+            snapshots.archive(run_id),
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{name}-code.zip"'},
+        )
+
+    @app.get("/api/runs/{run_id}/changes")
+    def run_changes(run_id: str, after: str | None = None) -> Comparison:
+        """What changed from this run to another one, or to the code on disk now."""
+        return recipes.compare(run_id, after, task_of(run_id))
 
     @app.get("/api/reward-defaults")
     def reward_defaults(engine: EngineId, task: str) -> RewardDefaults:
