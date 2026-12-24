@@ -96,7 +96,10 @@ For page development, run `./start.sh` and, in a second terminal, `npm run dev` 
 | Walking with full collision shapes compared with the walking model | No visible difference (3 runs of 8 s each) |
 | A 1024-environment training: the 3D view opened, moved on to new checkpoints, and the test ran afterwards | Works |
 | Test of the first, an early and the last checkpoint of one run | 83%, 0% and 0% falls while walking; turn error 0.26, 0.27 and 0.05 rad/s |
+| Over Tailscale: the page answers only on `127.0.0.1` and the Tailscale IP; start page, 3D view, walking and test results open | Works, a second computer also opened the 3D view |
+| Pushes and balls started from the page | Commands accepted; how they look on the page **not confirmed** |
+| `install-service.sh` | **Not run yet** |
 | Long runs with thousands of environments | **Not run yet** |
 | Jobs continuing after you log out | **Not run yet** |
 
-Known limits: of the trunk only a plate at the back collides, so balls sink into the shell before they bounce, and a light ball at 8 m/s can pass partly through. The view runs slower than real time while other programs fill the GPU or CPU (0.63 times was seen).
+Known limits: of the trunk only a plate at the back collides, so balls sink into the shell before they bounce, and a light ball at 8 m/s can pass partly through. The view runs slower than real time while other programs fill the GPU or CPU (0.63 times was seen). With the camera following, the robot was once seen near the edge of the picture; the cause is not known.
