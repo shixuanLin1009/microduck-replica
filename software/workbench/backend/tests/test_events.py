@@ -33,6 +33,7 @@ def test_quick_and_full_decoding_agree(tmp_path):
     store = ScalarStore()
     found = store.load(tmp_path, ["a", "b", long_tag, "missing"])
     assert store.tags(tmp_path) == sorted(found) == sorted(["a", "b", long_tag])
+    assert store.load(tmp_path).keys() == found.keys()
     assert list(found["a"].steps) == [*steps, 5]
     assert list(found["a"].values)[:-1] == [step / 2 for step in steps]
     assert math.isnan(found["a"].values[-1])

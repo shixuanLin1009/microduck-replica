@@ -44,11 +44,12 @@ class ScalarFile:
     # The bytes between step and value -> the series they belong to.
     _known: dict[bytes, Series] = field(default_factory=dict)
 
-    def read(self, tags: Iterable[str]) -> dict[str, Series]:
-        """Copies of the wanted series, so a later refresh cannot change what the caller reads."""
+    def read(self, tags: Iterable[str] | None = None) -> dict[str, Series]:
+        """Copies of the wanted series, or of all, so a later refresh cannot change them."""
         with self.lock:
             self.refresh()
-            found = {tag: self.series[tag] for tag in tags if tag in self.series}
+            wanted = self.series if tags is None else tags
+            found = {tag: self.series[tag] for tag in wanted if tag in self.series}
             return {tag: Series(s.steps[:], s.values[:]) for tag, s in found.items()}
 
     def tags(self) -> list[str]:
@@ -135,7 +136,7 @@ class ScalarStore:
                 self._files.pop(next(iter(self._files)))
             return entry
 
-    def load(self, run_dir: Path, tags: Iterable[str]) -> dict[str, Series]:
+    def load(self, run_dir: Path, tags: Iterable[str] | None = None) -> dict[str, Series]:
         file = self.file(run_dir)
         return file.read(tags) if file else {}
 
