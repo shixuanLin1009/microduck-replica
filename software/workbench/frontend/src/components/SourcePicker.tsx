@@ -6,8 +6,6 @@ import { type EngineId, isActive, useEngines, useJobs, useRuns } from '../api/cl
 import { taskTitle } from '../lib/runs';
 import { formatTime } from '../lib/time';
 
-const RECENT_RUNS = 30;
-
 export type Source =
   | { kind: 'run'; runId: string; live: boolean }
   | { kind: 'code'; engine: EngineId; task: string };
@@ -38,7 +36,7 @@ export function SourcePicker({ children }: { children: (source: Source) => React
       group: '訓練紀錄',
       items: (runs.data ?? [])
         .filter((run) => run.id !== training?.run_id)
-        .filter((run, i) => i < RECENT_RUNS || `run:${run.id}` === chosen)
+        .filter((run) => !run.hidden || `run:${run.id}` === chosen)
         .map((run) => ({
           value: `run:${run.id}`,
           label: `${run.name}（${taskTitle(run)}，${run.engine_label}，${formatTime(run.started_at)}）`,

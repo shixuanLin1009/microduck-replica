@@ -1,12 +1,11 @@
 import type { EngineId, Run } from '../api/client';
 
-export const FRAMEWORKS: Record<EngineId, { label: string; color: string; plain: string }> = {
+export const FRAMEWORKS: Record<EngineId, { label: string; plain: string }> = {
   isaaclab: {
     label: 'Isaac Lab',
-    color: 'indigo',
     plain: 'NVIDIA 的訓練框架。它不等於 Isaac Sim，底下也可以接 Newton。',
   },
-  mjlab: { label: 'mjlab', color: 'orange', plain: '寫法仿照 Isaac Lab 的訓練框架，底下固定用 MuJoCo。' },
+  mjlab: { label: 'mjlab', plain: '寫法仿照 Isaac Lab 的訓練框架，底下固定用 MuJoCo。' },
 };
 
 export const frameworkLabel = (engine: EngineId) => FRAMEWORKS[engine].label;
@@ -96,3 +95,41 @@ export const runWords = (run: Run) =>
   ]
     .join(' ')
     .toLowerCase();
+
+export type Sort = { columnAccessor: string; direction: 'asc' | 'desc' };
+export const DEFAULT_SORT: Sort = { columnAccessor: 'updated_at', direction: 'desc' };
+
+/** The first click on a column: words from the start, the lowest error, else the highest or newest. */
+export const firstSort = (columnAccessor: string): Sort => ({
+  columnAccessor,
+  direction: ['iteration', 'reward', 'episode_length', 'updated_at'].includes(columnAccessor) ? 'desc' : 'asc',
+});
+
+/** What a column of the table is sorted by. */
+const SORT_BY: Record<string, (run: Run) => string | number | null> = {
+  name: (run) => run.name,
+  task: taskTitle,
+  world: (run) => worldText(run.world) || null,
+  framework: (run) => run.engine_label,
+  simulator: (run) => run.world.simulator ?? null,
+  physics: (run) => run.world.physics_engine ?? null,
+  iteration: (run) => run.iteration,
+  reward: (run) => run.reward,
+  episode_length: (run) => run.episode_length,
+  updated_at: (run) => Date.parse(run.updated_at),
+};
+
+/** Runs without a value come last in both directions. Equal ones stay newest first. */
+export function sortRuns(runs: Run[], sort: Sort, speedError: (id: string) => number | null | undefined): Run[] {
+  const by = sort.columnAccessor === 'speed_error' ? (run: Run) => speedError(run.id) ?? null : SORT_BY[sort.columnAccessor];
+  if (!by) return runs;
+  const sign = sort.direction === 'asc' ? 1 : -1;
+  const known = runs.filter((run) => by(run) !== null);
+  known.sort((a, b) => {
+    const [x, y] = [by(a)!, by(b)!];
+    const order =
+      typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'zh-TW', { numeric: true });
+    return sign * order;
+  });
+  return [...known, ...runs.filter((run) => by(run) === null)];
+}

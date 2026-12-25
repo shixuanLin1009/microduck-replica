@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { isActive, type Job, useJobs, useRuns } from '../api/client';
 import { FrameworkBadge, Loaded, Section, StatusBadge, StopButton } from '../components/common';
 import { JobProgress } from '../components/JobProgress';
-import { RunTable } from '../components/RunTable';
+import { RunTable, useRunColumns } from '../components/RunTable';
 import { SystemPanel } from '../components/SystemPanel';
 import { formatTime } from '../lib/time';
 
@@ -36,6 +36,7 @@ function JobRow({ job }: { job: Job }) {
 export function HomePage() {
   const jobs = useJobs();
   const runs = useRuns();
+  const shown = useRunColumns();
   return (
     <Stack>
       <SystemPanel />
@@ -97,7 +98,7 @@ export function HomePage() {
           </Anchor>
         }
       >
-        <Loaded query={runs}>{(all) => <RunTable runs={all.slice(0, 5)} />}</Loaded>
+        <Loaded query={runs}>{(all) => <RunTable runs={all.filter((run) => !run.hidden).slice(0, 5)} shown={shown} />}</Loaded>
       </Section>
     </Stack>
   );

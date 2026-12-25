@@ -80,11 +80,18 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
 
 ### Which run used what
 
-訓練紀錄 shows this for every run, and the filter searches it. It is read from the run's own `params/env.yaml` by `backend/src/workbench/world.py`; anything the settings do not tell is shown as 未記錄 or –.
+The page of a run shows this at the top and under 設定, where the whole simulated world of that run is listed too. 訓練紀錄 shows the task; the other columns can be switched on with 欄位, and the filter searches all of them. It is read from the run's own `params/env.yaml` by `backend/src/workbench/world.py`; anything the settings do not tell is shown as 未記錄 or –.
 
 - 任務: a plain name, with the name in the program below it. mjlab does not record its task, so its experiment folder is shown instead.
 - 模擬環境: whose measurements the motor uses (told by its torque constant and resistance, or by the parameter file), the terrain, and gear play when it is on.
 - 訓練框架 (Isaac Lab, mjlab), 模擬軟體 (Newton, MuJoCo, Isaac Sim) and 物理引擎 (MuJoCo Warp, PhysX). Isaac Lab is not Isaac Sim: it can run on Newton without it, as the runs listed so far do.
+
+### Tidying the list of runs
+
+- Click a column's title to sort. Runs without a value come last. The order and the chosen columns are kept in the browser.
+- 隱藏 leaves runs out of every list, on every computer, and can be undone under 已隱藏. The files stay where they are.
+- 刪除 moves the run's folder to the trash of the PC (`send2trash`), from where the file manager can put it back. The disk space is free only after the trash is emptied. The run's scores and saved code stay in the state folder. A run is refused while a job, a test, the live simulation or any other program of the same user has it open, which includes a training started in a terminal.
+- There is no password: whoever can open the page can also delete.
 
 ## The test
 

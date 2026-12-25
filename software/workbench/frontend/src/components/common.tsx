@@ -29,6 +29,7 @@ export function StatusBadge({ status }: { status: Job['status'] }) {
   );
 }
 
+/** Each kind of software has its own colour, whichever program it names. */
 function Label(props: { text: string; color: string; plain: string }) {
   return (
     <Tooltip label={props.plain} multiline maw={300} events={{ hover: true, focus: true, touch: true }}>
@@ -37,6 +38,7 @@ function Label(props: { text: string; color: string; plain: string }) {
         variant="light"
         size="sm"
         tt="none"
+        fw={500}
         style={{ flexShrink: 0 }}
         styles={{ label: { overflow: 'visible' } }}
       >
@@ -48,23 +50,23 @@ function Label(props: { text: string; color: string; plain: string }) {
 
 /** Which program trains. `name` is the run's: some are named after settings taken from the other one. */
 export function FrameworkBadge({ engine, name = '' }: { engine: EngineId; name?: string }) {
-  const { label, color, plain } = FRAMEWORKS[engine];
+  const { label, plain } = FRAMEWORKS[engine];
   const copied = engine === 'isaaclab' && /mjlab/i.test(name);
   return (
     <Label
       text={label}
-      color={color}
+      color="blue"
       plain={`訓練框架：執行強化學習。${plain}${copied ? '名稱裡的 mjlab 是指獎勵設定照 mjlab 版。' : ''}`}
     />
   );
 }
 
 export function SimulatorBadge({ world }: { world: Run['world'] }) {
-  return <Label text={world.simulator ?? UNKNOWN} color="gray" plain={simulatorPlain(world)} />;
+  return <Label text={world.simulator ?? UNKNOWN} color="teal" plain={simulatorPlain(world)} />;
 }
 
 export function PhysicsBadge({ world }: { world: Run['world'] }) {
-  return <Label text={world.physics_engine ?? UNKNOWN} color="gray" plain={physicsPlain(world)} />;
+  return <Label text={world.physics_engine ?? UNKNOWN} color="violet" plain={physicsPlain(world)} />;
 }
 
 export function Section(props: { title: ReactNode; right?: ReactNode; children: ReactNode }) {

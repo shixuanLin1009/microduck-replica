@@ -47,7 +47,7 @@ const TABS = [
   { id: 'charts', label: '曲線', icon: IconChartLine, width: 440 },
   { id: 'logic', label: '訓練邏輯', icon: IconListDetails, width: 400 },
   { id: 'code', label: '程式碼', icon: IconCode, width: 560 },
-  { id: 'settings', label: '設定', icon: IconAdjustments, width: 440 },
+  { id: 'settings', label: '設定', icon: IconAdjustments, width: 560 },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 const RAIL = 92;
@@ -303,7 +303,7 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
       >
         <div key={tab.id} className="run-panel-body">
           {/* The header of a phone has no room for it. */}
-          {phone && (
+          {phone && tab.id !== 'settings' && (
             <Stack gap={4} mb="sm">
               <Text size="sm">任務：{taskTitle(summary)}</Text>
               <Text size="sm">模擬環境：{worldText(summary.world) || UNKNOWN}</Text>
@@ -374,7 +374,7 @@ function HeaderBar(props: {
   const recorded = new Set(
     scores.filter((s) => s.motions.length > 0).map((s) => s.settings.checkpoint.file),
   );
-  const byId = new Map((runs.data ?? [summary]).map((run) => [run.id, run]));
+  const byId = new Map((runs.data ?? [summary]).filter((run) => !run.hidden || run.id === summary.id).map((run) => [run.id, run]));
   if (!slot) return null;
 
   const startLive = () => {
@@ -436,7 +436,7 @@ function HeaderBar(props: {
       {!phone && (
         <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
           <FrameworkBadge engine={summary.engine} name={summary.name} />
-          <Group gap={6} wrap="nowrap" visibleFrom="xl">
+          <Group gap={6} wrap="nowrap" visibleFrom="lg">
             <SimulatorBadge world={summary.world} />
             <PhysicsBadge world={summary.world} />
           </Group>

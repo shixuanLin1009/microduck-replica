@@ -2,14 +2,17 @@
 
 import json
 import math
+import os
 import re
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 
+import psutil
 import yaml
 from pydantic import BaseModel
+from send2trash import send2trash
 
 from .config import Config
 from .engines import ENGINE_LABELS, CheckpointRef, EngineId, SettingsError, engine_config
@@ -65,6 +68,8 @@ class RunSummary(BaseModel):
     reward: float | None
     episode_length: float | None
     checkpoints: int
+    # Left out of the lists on the page. The files stay where they are.
+    hidden: bool
 
 
 class Checkpoint(BaseModel):
@@ -119,11 +124,32 @@ def reward_terms(env: dict) -> list[RewardTerm]:
     ]
 
 
+def _write(path: Path, text: str) -> None:
+    """Replaces the file in one step, so that a crash cannot leave half of it."""
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(text, encoding="utf-8")
+    temporary.replace(path)
+
+
 @lru_cache(maxsize=64)
 def _settings(engine: EngineId, path: Path, _modified: float) -> tuple[list[RewardTerm], World]:
     """Settings files do not change, but are long and slow to read."""
     env = read_yaml(path)
     return reward_terms(env), describe_world(engine, env)
+
+
+def _is_open(folder: Path) -> bool:
+    """Whether a program has a file in the folder open, as a training has its curves."""
+    inside = str(folder) + os.sep
+    for process in psutil.process_iter():
+        if process.pid == os.getpid():
+            continue
+        try:
+            if any(file.path.startswith(inside) for file in process.open_files()):
+                return True
+        except (psutil.Error, OSError):  # ended meanwhile, or belongs to someone else
+            continue
+    return False
 
 
 class RunLibrary:
@@ -132,6 +158,11 @@ class RunLibrary:
         self._scalars = ScalarStore()
         self._cache_path = config.server.state_dir / "run-summaries.json"
         self._lock = Lock()
+        self._hidden_path = config.server.state_dir / "hidden-runs.json"
+        try:
+            self._hidden = set(json.loads(self._hidden_path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            self._hidden = set()
         try:
             self._cache = json.loads(self._cache_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -146,6 +177,32 @@ class RunLibrary:
         if not (path / "params").is_dir():
             raise KeyError(run_id)
         return path
+
+    def hide(self, run_id: str, hidden: bool) -> None:
+        self.path(run_id)
+        self._set_hidden(run_id, hidden)
+
+    def _set_hidden(self, run_id: str, hidden: bool) -> None:
+        with self._lock:
+            changed = self._hidden | {run_id} if hidden else self._hidden - {run_id}
+            if changed != self._hidden:
+                _write(self._hidden_path, json.dumps(sorted(changed)))
+                self._hidden = changed
+
+    def trash(self, run_id: str) -> None:
+        """Move a run to the trash of the desktop, from where it can be put back."""
+        path = self.path(run_id)
+        # An experiment's folder can be a link to another checkout. Only the run itself moves.
+        path = path.parent.resolve() / path.name
+        if path.is_symlink():
+            raise SettingsError("這筆訓練的資料夾是一個連結，請在電腦上直接處理")
+        if _is_open(path):
+            raise SettingsError("有程式正在使用這筆訓練，可能還在訓練中，所以沒有刪除")
+        try:
+            send2trash(path)
+        except OSError as error:
+            raise SettingsError(f"沒辦法移到垃圾桶：{error}") from error
+        self._set_hidden(run_id, False)
 
     def checkpoint(self, ref: CheckpointRef) -> Path:
         try:
@@ -257,6 +314,7 @@ class RunLibrary:
             else None,
             updated_at=datetime.fromtimestamp(updated).astimezone(),
             checkpoints=len(list(path.glob("model_*.pt"))),
+            hidden=run_id in self._hidden,
             **facts,
         )
 
@@ -287,6 +345,4 @@ class RunLibrary:
             self._cache = {k: v for k, v in self._cache.items() if k in known}
             text = json.dumps(self._cache)
         if not self._cache_path.is_file() or self._cache_path.read_text(encoding="utf-8") != text:
-            temporary = self._cache_path.with_suffix(".tmp")
-            temporary.write_text(text, encoding="utf-8")
-            temporary.replace(self._cache_path)
+            _write(self._cache_path, text)

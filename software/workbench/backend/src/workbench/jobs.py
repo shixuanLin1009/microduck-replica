@@ -268,6 +268,16 @@ class JobQueue:
         with Session(self._db) as session:
             return [view(job) for job in session.exec(select(Job).order_by(Job.id.desc())).all()]
 
+    def uses(self, run_id: str) -> bool:
+        """Whether a job writes to this run, or waits to continue from it."""
+        for job in self.views():
+            source = job.settings.checkpoint
+            if job.status in ACTIVE and job.run_id == run_id:
+                return True
+            if job.status in ("queued", *ACTIVE) and source and source.run_id == run_id:
+                return True
+        return False
+
     def get(self, job_id: int) -> JobView:
         with Session(self._db) as session:
             job = session.get(Job, job_id)

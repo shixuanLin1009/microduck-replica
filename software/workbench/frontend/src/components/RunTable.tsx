@@ -1,108 +1,181 @@
-import { Anchor, Checkbox, Table, Text } from '@mantine/core';
+import { Anchor, Text } from '@mantine/core';
+import { useLocalStorage } from '@mantine/hooks';
+import { DataTable, type DataTableColumn, type DataTableSortStatus } from 'mantine-datatable';
+import { useMemo } from 'react';
 import { Link } from 'react-router';
 
 import { type Run, type Schemas, useScores } from '../api/client';
 import { formatNumber, formatPercent } from '../lib/metrics';
-import { taskCode, taskTitle, worldParts } from '../lib/runs';
+import { DEFAULT_SORT, firstSort, sortRuns, taskCode, taskTitle, worldParts, worldText } from '../lib/runs';
 import { formatTime } from '../lib/time';
 import { FrameworkBadge, PhysicsBadge, SimulatorBadge } from './common';
 
-const scoreText = (summary: Schemas['ScoreSummary'] | null | undefined) =>
+type Summary = Schemas['ScoreSummary'];
+type Column = DataTableColumn<Run> & { accessor: string; title: string };
+
+/** The page of a run tells these too. */
+const OFF_AT_FIRST = ['world', 'framework', 'simulator', 'physics'];
+
+const scoreText = (summary: Summary | null | undefined) =>
   summary
     ? `${formatNumber(summary.speed_error && Number(summary.speed_error.toFixed(2)))} m/s／${formatPercent(summary.walk_fall_rate)}`
     : '–';
 
-export function RunTable(props: {
-  runs: Run[];
-  selected?: string[];
-  onToggle?: (id: string) => void;
-}) {
-  const { runs, selected, onToggle } = props;
+function runColumns(result: (id: string) => Summary | null | undefined): Column[] {
+  return [
+    {
+      accessor: 'name',
+      title: '名稱',
+      render: (run) => (
+        <Anchor component={Link} to={`/runs/${run.id}`} size="sm" fw={600}>
+          {run.name}
+        </Anchor>
+      ),
+    },
+    {
+      accessor: 'task',
+      title: '任務',
+      render: (run) => (
+        <>
+          <Text size="sm">{taskTitle(run)}</Text>
+          <Text size="xs" c="dimmed" truncate maw={190} title={taskCode(run)}>
+            {taskCode(run)}
+          </Text>
+        </>
+      ),
+    },
+    {
+      accessor: 'world',
+      title: '模擬環境',
+      render: (run) =>
+        worldText(run.world) ? (
+          <Anchor component={Link} to={`/environment?from=run:${run.id}`} size="sm">
+            {worldParts(run.world).map((part) => (
+              <Text key={part} size="sm">
+                {part}
+              </Text>
+            ))}
+          </Anchor>
+        ) : (
+          '–'
+        ),
+    },
+    {
+      accessor: 'framework',
+      title: '訓練框架',
+      render: (run) => <FrameworkBadge engine={run.engine} name={run.name} />,
+    },
+    { accessor: 'simulator', title: '模擬軟體', render: (run) => <SimulatorBadge world={run.world} /> },
+    { accessor: 'physics', title: '物理引擎', render: (run) => <PhysicsBadge world={run.world} /> },
+    {
+      accessor: 'iteration',
+      title: '輪數',
+      textAlign: 'right',
+      render: (run) =>
+        `${run.iteration?.toLocaleString('en-US') ?? '–'}${
+          run.iterations_planned === null ? '' : ` / ${run.iterations_planned.toLocaleString('en-US')}`
+        }`,
+    },
+    {
+      accessor: 'reward',
+      title: '最後獎勵',
+      textAlign: 'right',
+      render: (run) => formatNumber(run.reward),
+    },
+    {
+      accessor: 'episode_length',
+      title: '回合長度',
+      textAlign: 'right',
+      render: (run) => formatNumber(run.episode_length),
+    },
+    {
+      accessor: 'speed_error',
+      title: '速度誤差／跌倒',
+      textAlign: 'right',
+      render: (run) => scoreText(result(run.id)),
+    },
+    {
+      accessor: 'updated_at',
+      title: '最後更新',
+      textAlign: 'right',
+      render: (run) => formatTime(run.updated_at),
+    },
+  ];
+}
+
+/** Which columns the full table shows. Kept in this browser. */
+export function useRunColumns() {
   const { data: scores } = useScores();
   // Newest first, so this is the last test of each run.
-  const result = (id: string) =>
-    scores?.find((s) => s.settings.checkpoint.run_id === id && s.summary)?.summary;
-  if (runs.length === 0) return <Text c="dimmed">還沒有訓練紀錄。</Text>;
+  const results = useMemo(() => {
+    const found = new Map<string, Summary>();
+    for (const { settings, summary } of scores ?? []) {
+      const id = settings.checkpoint.run_id;
+      if (summary && !found.has(id)) found.set(id, summary);
+    }
+    return found;
+  }, [scores]);
+  const [off, setOff] = useLocalStorage({
+    key: 'workbench-run-columns-off',
+    defaultValue: OFF_AT_FIRST,
+    getInitialValueInEffect: false,
+  });
+  const all = useMemo(() => runColumns((id) => results.get(id)), [results]);
+  return {
+    columns: all.filter((column) => !off.includes(column.accessor)),
+    // A row without its name could not be opened.
+    choices: all
+      .filter((column) => column.accessor !== 'name')
+      .map(({ accessor, title }) => ({ accessor, title, on: !off.includes(accessor) })),
+    toggle: (accessor: string) =>
+      setOff(off.includes(accessor) ? off.filter((name) => name !== accessor) : [...off, accessor]),
+    results,
+  };
+}
+
+export type RunColumns = ReturnType<typeof useRunColumns>;
+
+/** With `selected`, the runs can be ticked and the table can be sorted. */
+export function RunTable(props: {
+  runs: Run[];
+  shown: RunColumns;
+  selected?: string[];
+  onSelect?: (ids: string[]) => void;
+  empty?: string;
+}) {
+  const { shown, selected, onSelect } = props;
+  const [sort, setSort] = useLocalStorage<DataTableSortStatus<Run>>({
+    key: 'workbench-run-order',
+    defaultValue: DEFAULT_SORT,
+    getInitialValueInEffect: false,
+  });
+  const runs = useMemo(
+    () => (onSelect ? sortRuns(props.runs, sort, (id) => shown.results.get(id)?.speed_error) : props.runs),
+    [props.runs, sort, shown.results, onSelect],
+  );
+  if (props.runs.length === 0) return <Text c="dimmed">{props.empty ?? '還沒有訓練紀錄。'}</Text>;
+  const common = {
+    records: runs,
+    highlightOnHover: true,
+    verticalSpacing: 'xs',
+    horizontalSpacing: 'sm',
+    className: 'run-table',
+  } as const;
+  if (!selected || !onSelect) {
+    return <DataTable {...common} columns={shown.columns} />;
+  }
   return (
-    <Table.ScrollContainer minWidth={1180}>
-      <Table highlightOnHover verticalSpacing="xs">
-        <Table.Thead>
-          <Table.Tr>
-            {onToggle && <Table.Th w={40} aria-label="選取" />}
-            <Table.Th>名稱、最後更新</Table.Th>
-            <Table.Th className="nowrap">任務</Table.Th>
-            <Table.Th className="nowrap">模擬環境</Table.Th>
-            <Table.Th className="nowrap">訓練框架</Table.Th>
-            <Table.Th className="nowrap">模擬軟體</Table.Th>
-            <Table.Th className="nowrap">物理引擎</Table.Th>
-            <Table.Th className="numeric">輪數</Table.Th>
-            <Table.Th className="numeric">最後獎勵</Table.Th>
-            <Table.Th className="numeric">回合長度</Table.Th>
-            <Table.Th className="numeric">評估：速度誤差／跌倒</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {runs.map((run) => (
-            <Table.Tr key={run.id}>
-              {onToggle && (
-                <Table.Td>
-                  <Checkbox
-                    aria-label={`選取 ${run.name}`}
-                    checked={selected?.includes(run.id) ?? false}
-                    onChange={() => onToggle(run.id)}
-                  />
-                </Table.Td>
-              )}
-              <Table.Td>
-                <Anchor component={Link} to={`/runs/${run.id}`} size="sm" fw={600}>
-                  {run.name}
-                </Anchor>
-                <Text size="xs" c="dimmed" className="nowrap">
-                  {formatTime(run.updated_at)}
-                </Text>
-              </Table.Td>
-              <Table.Td>
-                <Text size="sm" className="nowrap">
-                  {taskTitle(run)}
-                </Text>
-                <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-                  {taskCode(run)}
-                </Text>
-              </Table.Td>
-              <Table.Td>
-                {worldParts(run.world).length > 0 ? (
-                  <Anchor component={Link} to={`/environment?from=run:${run.id}`} size="sm">
-                    {worldParts(run.world).map((part) => (
-                      <Text key={part} size="sm" className="nowrap">
-                        {part}
-                      </Text>
-                    ))}
-                  </Anchor>
-                ) : (
-                  '–'
-                )}
-              </Table.Td>
-              <Table.Td>
-                <FrameworkBadge engine={run.engine} name={run.name} />
-              </Table.Td>
-              <Table.Td>
-                <SimulatorBadge world={run.world} />
-              </Table.Td>
-              <Table.Td>
-                <PhysicsBadge world={run.world} />
-              </Table.Td>
-              <Table.Td className="numeric nowrap">
-                {run.iteration?.toLocaleString('en-US') ?? '–'}
-                {run.iterations_planned !== null &&
-                  ` / ${run.iterations_planned.toLocaleString('en-US')}`}
-              </Table.Td>
-              <Table.Td className="numeric">{formatNumber(run.reward)}</Table.Td>
-              <Table.Td className="numeric">{formatNumber(run.episode_length)}</Table.Td>
-              <Table.Td className="numeric nowrap">{scoreText(result(run.id))}</Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
-    </Table.ScrollContainer>
+    <DataTable
+      {...common}
+      columns={shown.columns.map((column) => ({ ...column, sortable: true }))}
+      sortStatus={sort}
+      onSortStatusChange={(next) =>
+        setSort(next.columnAccessor === sort.columnAccessor ? next : firstSort(String(next.columnAccessor)))
+      }
+      selectedRecords={runs.filter((run) => selected.includes(run.id))}
+      onSelectedRecordsChange={(records) => onSelect(records.map((run) => run.id))}
+      getRecordSelectionCheckboxProps={(run) => ({ 'aria-label': `選取 ${run.name}` })}
+      allRecordsSelectionCheckboxProps={{ 'aria-label': '選取全部' }}
+    />
   );
 }

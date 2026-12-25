@@ -135,10 +135,15 @@ export interface paths {
         get: operations["get_run_api_runs__run_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Run
+         * @description Move a run to the trash of this PC. Refused while something uses it.
+         */
+        delete: operations["delete_run_api_runs__run_id__delete"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Change Run */
+        patch: operations["change_run_api_runs__run_id__patch"];
         trace?: never;
     };
     "/api/runs/{run_id}/metrics": {
@@ -1024,6 +1029,11 @@ export interface components {
             /** Real Time Factor */
             real_time_factor: number;
         };
+        /** RunChange */
+        RunChange: {
+            /** Hidden */
+            hidden: boolean;
+        };
         /** RunDetail */
         RunDetail: {
             summary: components["schemas"]["RunSummary"];
@@ -1075,6 +1085,8 @@ export interface components {
             episode_length: number | null;
             /** Checkpoints */
             checkpoints: number;
+            /** Hidden */
+            hidden: boolean;
         };
         /** SavedFile */
         SavedFile: {
@@ -1707,6 +1719,68 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RunDetail"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_run_api_runs__run_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_run_api_runs__run_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -164,6 +164,31 @@ export function useCreateJob() {
   });
 }
 
+/** One request per run, so that one that is still training does not hold up the others. */
+function useChangeRuns<T>(change: (variables: T) => Promise<{ error?: unknown }>[]) {
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: async (variables: T) => {
+      const answers = await Promise.all(change(variables));
+      const failed = answers.flatMap(({ error }) => (error === undefined ? [] : [errorMessage(error)]));
+      if (failed.length > 0) throw new Error([...new Set(failed)].join('；'));
+    },
+    onSettled: () => queries.invalidateQueries({ queryKey: ['runs'], exact: true }),
+  });
+}
+
+export const useHideRuns = () =>
+  useChangeRuns(({ ids, hidden }: { ids: string[]; hidden: boolean }) =>
+    ids.map((id) =>
+      client.PATCH('/api/runs/{run_id}', { params: { path: { run_id: id } }, body: { hidden } }),
+    ),
+  );
+
+export const useDeleteRuns = () =>
+  useChangeRuns((ids: string[]) =>
+    ids.map((id) => client.DELETE('/api/runs/{run_id}', { params: { path: { run_id: id } } })),
+  );
+
 export function useStopJob() {
   const queries = useQueryClient();
   return useMutation({

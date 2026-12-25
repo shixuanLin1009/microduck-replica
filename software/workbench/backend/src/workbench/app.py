@@ -52,6 +52,10 @@ class MenuView(BaseModel):
     port: int | None
 
 
+class RunChange(BaseModel):
+    hidden: bool
+
+
 class RewardDefaults(BaseModel):
     """Reward weights of a task, read from the newest run that did not change them."""
 
@@ -166,6 +170,21 @@ def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
     def get_run(run_id: str) -> RunDetail:
         detail = runs.detail(run_id)
         return detail.model_copy(update={"summary": with_tasks([detail.summary])[0]})
+
+    @app.patch("/api/runs/{run_id}", status_code=204)
+    def change_run(run_id: str, change: RunChange) -> None:
+        runs.hide(run_id, change.hidden)
+
+    @app.delete("/api/runs/{run_id}", status_code=204)
+    def delete_run(run_id: str) -> None:
+        """Move a run to the trash of this PC. Refused while something uses it."""
+        if jobs.uses(run_id):
+            raise SettingsError("這筆訓練還在跑，或有排隊中的工作要從它接續，所以沒有刪除")
+        if (view := viewer.view()) and view.settings.checkpoint.run_id == run_id:
+            raise SettingsError("這筆訓練正開著即時操控，請先關閉再刪除")
+        if scorer.uses(run_id):
+            raise SettingsError("這筆訓練正在評估，請等評估完成再刪除")
+        runs.trash(run_id)
 
     @app.get("/api/runs/{run_id}/metrics")
     def run_metrics(

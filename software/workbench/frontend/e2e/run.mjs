@@ -3,7 +3,7 @@
 // Set CHROMIUM to a browser binary, and SHOTS to a folder to keep screenshots.
 import { execFileSync, spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -40,7 +40,11 @@ writeFileSync(
     `[models]\nfolders = [${JSON.stringify(cad)}]\n`,
 );
 
-const server = spawn(python, ['-m', 'workbench.main', '--config', config], { stdio: 'inherit' });
+const server = spawn(python, ['-m', 'workbench.main', '--config', config], {
+  stdio: 'inherit',
+  // Its trash, so that deleting a run does not fill the one of whoever runs this.
+  env: { ...process.env, XDG_DATA_HOME: join(work, 'share') },
+});
 // The menu of all services. Nothing uses the port of the second one, so it counts as not running.
 const services = join(work, 'services.toml');
 writeFileSync(
@@ -55,6 +59,7 @@ const browser = await chromium.launch({
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 const problems = [];
+let refusing = false; // the browser logs an answer that refuses as an error
 let page;
 try {
   for (let i = 0; ; i++) {
@@ -70,7 +75,7 @@ try {
   });
   page.setDefaultTimeout(15_000);
   page.on('pageerror', (error) => problems.push(error.message));
-  page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
+  page.on('console', (message) => message.type() === 'error' && !refusing && problems.push(message.text()));
   const shot = async (name) => {
     if (!process.env.SHOTS) return;
     await page.waitForTimeout(600);
@@ -170,16 +175,36 @@ try {
   await shot('choose-run');
   await page.keyboard.press('Escape');
 
-  // The list of runs tells the task, the simulated world and the three kinds of software.
+  // The list of runs tells the task, and more in columns that are off at first.
   const back = page.url();
   await page.goto(`${URL}/runs`);
-  const row = page.getByRole('row').filter({ hasText: 'Newton' }).first();
-  for (const text of ['走路・平地', '平地', 'Isaac Lab', 'Newton', 'MuJoCo Warp']) {
-    await row.getByText(text, { exact: true }).waitFor();
-  }
+  await page.getByText('走路・平地', { exact: true }).first().waitFor();
+  assert.equal(await page.getByRole('columnheader', { name: '物理引擎' }).count(), 0);
   await shot('run-list');
   await page.getByLabel('篩選').fill('崎嶇');
-  await page.getByText('還沒有訓練紀錄。').waitFor();
+  await page.getByText('沒有符合「崎嶇」的訓練。').waitFor();
+  await page.getByLabel('篩選').fill('');
+
+  // Sorted by name, one more column, one run hidden and shown again.
+  const names = () => page.locator('.run-table tbody a[href^="/runs/"]').allTextContents();
+  await page.getByRole('columnheader', { name: '名稱' }).click();
+  assert.deepEqual(await names(), ['baseline_smoke_wb1', 'slow_airtime_wb2', 'slow_next_wb3']);
+  await page.getByRole('columnheader', { name: '名稱' }).click();
+  assert.equal((await names())[0], 'slow_next_wb3');
+  await page.getByRole('button', { name: '欄位' }).click();
+  await page.getByRole('menuitemcheckbox', { name: '物理引擎' }).click();
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await page.getByRole('columnheader', { name: '物理引擎' }).waitFor();
+  await page.getByText('MuJoCo Warp', { exact: true }).first().waitFor();
+  assert.equal((await names())[0], 'slow_next_wb3');
+  await page.getByRole('checkbox', { name: '選取 baseline_smoke_wb1' }).check();
+  await page.getByRole('button', { name: '隱藏', exact: true }).click();
+  await page.getByText('已隱藏（1）').click();
+  await page.getByRole('checkbox', { name: '選取 baseline_smoke_wb1' }).check();
+  await page.getByRole('button', { name: '恢復顯示' }).click();
+  await page.getByText('顯示中（3）').click();
+
   await page.goto(back);
 
   // Click a part of the training logic: its explanation, and the same mark on the robot.
@@ -273,6 +298,11 @@ try {
   await page.getByText('程式碼完全相同').waitFor();
   await shot('saved-code');
 
+  // The settings of a run hold its simulated world.
+  await tab('設定').click();
+  await page.getByText('馬達能力').waitFor();
+  await shot('run-settings');
+
   // Continue from a checkpoint.
   await page.goto(`${URL}/runs`);
   await page.getByRole('link', { name: /baseline_smoke/ }).click();
@@ -338,6 +368,32 @@ try {
     await page.emulateMedia({ colorScheme: 'light' });
   }
 
+  // A run in use stays. One that is not goes to the trash.
+  const remove = async (name) => {
+    await page.goto(`${URL}/runs`);
+    await page.getByRole('checkbox', { name: `選取 ${name}` }).check();
+    await page.getByRole('button', { name: '刪除', exact: true }).click();
+    await shot('delete');
+    await page.getByRole('button', { name: '移到垃圾桶' }).click();
+  };
+  const again = await fetch(`${URL}/api/jobs`).then((r) => r.json()).then(([last]) =>
+    fetch(`${URL}/api/jobs`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...last.settings, name: 'slow last', checkpoint: null, watch: false, score: false }),
+    }),
+  );
+  assert(again.ok);
+  await page.goto(`${URL}/runs`);
+  await page.getByText('顯示中（4）').waitFor({ timeout: 60_000 });
+  refusing = true;
+  await remove('slow_last_wb4');
+  await page.getByText(/還在跑/).waitFor();
+  refusing = false;
+  await remove('baseline_smoke_wb1');
+  await page.getByText('顯示中（3）').waitFor();
+  assert.equal(readdirSync(join(work, 'share', 'Trash', 'files')).length, 1);
+
   await page.setViewportSize({ width: 390, height: 844 });
   const [{ run_id: ran }] = await fetch(`${URL}/api/jobs`).then((r) => r.json());
   for (const path of ['/', '/home', '/new', '/runs', `/runs/${ran}`, '/logic', '/environment', '/jobs/2', '/parts']) {
@@ -351,6 +407,9 @@ try {
   }
   // On a phone the robot stays in sight while the data below it scrolls.
   await page.goto(`${URL}/runs/${ran}?tab=settings`);
+  await page.getByText('馬達能力').waitFor();
+  await shot('phone-settings');
+  await page.getByText('獎勵權重與 PPO').click();
   await page.getByText('PPO 設定').scrollIntoViewIfNeeded();
   assert(await page.evaluate(() => window.scrollY > 100), 'nothing to scroll');
   assert.equal(Math.round((await page.locator('.run-stage').boundingBox()).y), 56);

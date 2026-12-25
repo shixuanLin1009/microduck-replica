@@ -48,7 +48,7 @@ export function Layout() {
           <Group gap="sm" wrap="nowrap">
             {isError && <Badge color="red" style={{ flexShrink: 0 }}>後端離線</Badge>}
             {active && (
-              <Badge component={Link} to={`/jobs/${active.id}`} style={{ cursor: 'pointer', flexShrink: 0 }}>
+              <Badge component={Link} to={`/jobs/${active.id}`} visibleFrom={run ? 'sm' : undefined} style={{ cursor: 'pointer', flexShrink: 0 }}>
                 訓練中
               </Badge>
             )}

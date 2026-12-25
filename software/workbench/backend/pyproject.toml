@@ -23,6 +23,7 @@ dependencies = [
     "lxml>=5",
     "networkx>=3",
     "fast-simplification>=0.2",
+    "send2trash>=2,<3",
 ]
 
 [project.scripts]

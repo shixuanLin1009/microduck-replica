@@ -1,12 +1,15 @@
-import { Anchor, Code, Stack, Table, Text } from '@mantine/core';
+import { Anchor, Code, SegmentedControl, Stack, Table, Text } from '@mantine/core';
+import { useState } from 'react';
 import { Link } from 'react-router';
 
 import type { Job, Schemas } from '../../api/client';
 import { taskCode, taskTitle, UNKNOWN, worldText } from '../../lib/runs';
 import { formatTime } from '../../lib/time';
+import { RunEnvironment } from '../EnvironmentView';
 
 export function SettingsPanel({ detail, job }: { detail: Schemas['RunDetail']; job?: Job }) {
   const { summary } = detail;
+  const [part, setPart] = useState('environment');
   const rows = [
     ['任務', `${taskTitle(summary)}（${taskCode(summary)}）`],
     ['模擬環境', worldText(summary.world) || UNKNOWN],
@@ -35,14 +38,28 @@ export function SettingsPanel({ detail, job }: { detail: Schemas['RunDetail']; j
           </Table.Tr>
         </Table.Tbody>
       </Table>
-      <Anchor component={Link} to={`/environment?from=run:${summary.id}`} size="sm">
-        這筆訓練的模擬環境參數（馬達、電壓、摩擦等）
-      </Anchor>
       {job && (
         <Anchor component={Link} to={`/jobs/${job.id}`} size="sm">
           工作與輸出紀錄
         </Anchor>
       )}
+      <SegmentedControl
+        aria-label="哪些設定"
+        data={[
+          { value: 'environment', label: '模擬環境參數' },
+          { value: 'training', label: '獎勵權重與 PPO' },
+        ]}
+        value={part}
+        onChange={setPart}
+      />
+      {part === 'environment' ? <RunEnvironment runId={summary.id} /> : <Training detail={detail} />}
+    </Stack>
+  );
+}
+
+function Training({ detail }: { detail: Schemas['RunDetail'] }) {
+  return (
+    <Stack>
       <Table>
         <Table.Thead>
           <Table.Tr>

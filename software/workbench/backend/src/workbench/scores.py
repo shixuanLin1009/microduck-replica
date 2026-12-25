@@ -240,6 +240,13 @@ class Scorer:
         """Newest first."""
         return [self._view(folder, state) for folder, state in reversed(self._states())]
 
+    def uses(self, run_id: str) -> bool:
+        """Whether a test of this run waits or runs."""
+        return any(
+            self._status(folder, state) in ("queued", "running")
+            for folder, state in self._states(run_id)
+        )
+
     def motion(self, ref: CheckpointRef, test: str) -> bytes:
         """The recording as JSON, in the form of ``Motion``."""
         self._runs.checkpoint(ref)
