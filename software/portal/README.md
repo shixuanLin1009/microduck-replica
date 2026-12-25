@@ -53,3 +53,5 @@ cd software/portal && python3 -m unittest -v
 ```
 
 They cover the page, the checks and the passing on of ports, with stand-in services. The browser test of the workbench opens the menu too.
+
+On the PC (2026-12-25), next to the workbench and the arm console: both services shown as running, links in both directions work over the PC's Tailscale address, and other addresses are refused. Not tested: from a second computer, and passing on a real service (the arm console has its own `tailscale serve` entry).

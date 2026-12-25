@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="/pico.min.css">
 <style>
   /* Pico CSS has no grid of cards that wraps, and no badge. */
-  main { max-width: 780px; }
+  main.container { max-width: 720px; padding-block: clamp(2rem, 10vh, 5rem); }
   #services { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 1rem; }
   #services article { position: relative; margin: 0; }
   #services article:hover, #services article:focus-within { box-shadow: 0 0 0 2px var(--pico-primary); }
