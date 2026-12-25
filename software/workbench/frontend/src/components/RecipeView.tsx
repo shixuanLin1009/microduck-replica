@@ -374,7 +374,7 @@ function Values({ values, title }: { values: Record<string, unknown>; title?: st
   );
 }
 
-export function TermCard({ term }: { term: Term }) {
+export function TermCard({ term, children }: { term: Term; children?: ReactNode }) {
   const setting = mainSetting(term);
   // A schedule is shown as a table instead of its raw parameters.
   const params = term.stages?.length ? {} : term.params;
@@ -401,6 +401,7 @@ export function TermCard({ term }: { term: Term }) {
           {termMeaning(term)}
         </Text>
       )}
+      {children}
       {term.stages && term.stages.length > 0 && <Stages term={term} />}
       <Values values={params} />
       <Stack gap={2} mt="xs">

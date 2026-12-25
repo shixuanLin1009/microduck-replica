@@ -4,14 +4,13 @@ import { IconPlayerPauseFilled, IconPlayerPlayFilled } from '@tabler/icons-react
 import { type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
 import type { Motion } from '../../api/client';
-import { JOINTS, placeOf } from '../../lib/anatomy';
+import { isOnePlace, type Joint, jointsOf, placeOf } from '../../lib/anatomy';
 import { formatNumber } from '../../lib/metrics';
 import type { Scores } from '../../lib/motion';
 import { type Playback, useFrame, usePlaying, useSpeed } from '../../lib/playback';
 import type { Reading, Stage } from '../../lib/stage';
 import { type Reward, type Term, termTitle } from '../../lib/terms';
 import { testTitle } from '../../lib/tests';
-import { PlainTerm } from '../Plain';
 import { Value } from './LogicPanel';
 import type { Recording } from './RunWorkspace';
 
@@ -33,15 +32,21 @@ interface Props {
   marked: string | null;
   onPick: (id: string | null) => void;
   onHover: (id: string | null) => void;
+  /** The joints of the marked term, numbered on the robot. */
+  joints: Joint[];
+  joint: string | null;
+  onJoint: (name: string) => void;
+  onJointHover: (name: string | null) => void;
   showCommand: boolean;
   recording: Recording | null;
 }
 
 /** The recorded robot, with the training logic pinned to its body. */
 export function DuckView(props: Props) {
-  const { insetLeft, motion, playback, terms, picked, marked, recording } = props;
+  const { insetLeft, motion, playback, terms, picked, marked, joints, joint, recording } = props;
   const canvas = useRef<HTMLCanvasElement>(null);
   const pins = useRef<HTMLDivElement>(null);
+  const marks = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<Stage | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | string>('loading');
   const [reading, setReading] = useState<Reading | null>(null);
@@ -109,75 +114,103 @@ export function DuckView(props: Props) {
         id: name,
         place: placeOf(name),
         row: () => document.querySelector(`.run-term[data-term="${CSS.escape(name)}"]`),
-        button: layer.querySelectorAll('button')[i]!,
+        label: layer.querySelectorAll<HTMLElement>('.run-label')[i]!,
         line: layer.querySelectorAll('line')[i]!,
         dot: layer.querySelectorAll('circle')[i]!,
       })),
-      [...layer.querySelectorAll<SVGCircleElement>('.run-joints circle')],
     );
   }, [stage, pinned]);
 
+  const jointNames = joints.map(({ name }) => name).join();
+  useEffect(() => {
+    const buttons = [...marks.current!.querySelectorAll('button')];
+    stage?.setJoints(joints.map(({ body }, i) => ({ body, element: buttons[i]! })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage, jointNames]);
+
   const term = pinned.find((t) => t.name === marked);
+  const turned = joints.find(({ name }) => name === joint)?.body;
   useEffect(() => {
     const height = term?.params.target_height;
     stage?.setFocus(
       term?.name ?? null,
       term
         ? {
-            place: placeOf(term.name),
+            place: turned ? { ...placeOf(term.name), parts: [turned] } : placeOf(term.name),
             color: 'kind' in term && term.kind === 'penalty' ? '#e0601f' : '#0ca678',
             targetHeight: typeof height === 'number' ? height : undefined,
           }
         : null,
     );
-  }, [stage, term]);
+  }, [stage, term, turned]);
+  const pickedTerm = pinned.find((t) => t.name === picked);
+  // Joints are all over the robot, so they are seen best with all of it in the picture.
+  const close = pickedTerm !== undefined && jointsOf(pickedTerm).length === 0;
   const first = useRef(true);
   useEffect(() => {
     // The first picture already shows the whole robot.
-    const place = picked ? placeOf(picked) : null;
-    // What is about all joints is seen best with the whole robot in the picture.
-    if (stage && !(first.current && !picked)) stage.flyTo(place?.parts === JOINTS ? null : place);
+    if (stage && !(first.current && !picked)) stage.flyTo(picked && close ? placeOf(picked) : null);
     first.current = false;
-  }, [stage, picked]);
+  }, [stage, picked, close]);
+
+  // Dots move away from under a mouse that keeps still. Only the mouse itself changes the choice.
+  const onPointerMove = ({ target }: { target: EventTarget }) => {
+    const mark = (target as Element).closest<HTMLElement | SVGElement>('[data-term], [data-joint]');
+    props.onHover(mark?.dataset.term ?? null);
+    props.onJointHover(mark?.dataset.joint ?? null);
+  };
+  const onPointerLeave = () => {
+    props.onHover(null);
+    props.onJointHover(null);
+  };
 
   return (
-    <div className="run-stage">
+    <div className="run-stage" onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
       <canvas ref={canvas} aria-label="機器人 3D 畫面" />
-      {/* A new set of pins appears with an animation. */}
       <div ref={pins} key={names} className="run-pins" hidden={state !== 'ready'}>
-        <svg aria-hidden>
+        <svg aria-hidden data-joints={joints.length > 0}>
           {pinned.map((t) => (
-            <g key={t.name} data-kind={'kind' in t ? t.kind : undefined}>
-              <line />
-              <circle r={4.5} />
+            <g
+              key={t.name}
+              data-kind={'kind' in t ? t.kind : undefined}
+              // It is in many places, which get numbers instead.
+              data-joints={jointsOf(t).length > 0}
+            >
+              <line data-shown={isOnePlace(placeOf(t.name))} />
+              <circle
+                r={4.5}
+                data-term={t.name}
+                onClick={() => props.onPick(t.name)}
+              />
             </g>
           ))}
-          <g className="run-joints">
-            {JOINTS.map((body) => (
-              <circle key={body} r={4} />
-            ))}
-          </g>
         </svg>
-        {pinned.map((t, i) => {
+        {pinned.map((t) => {
           const values = props.scores?.terms.get(t.name);
           return (
-            <PlainTerm key={t.name} term={t} position="right">
-              <button
-                type="button"
-                tabIndex={-1} // the same terms are buttons in the panel
-                data-kind={'kind' in t ? t.kind : undefined}
-                onClick={() => props.onPick(t.name)}
-                onPointerEnter={() => props.onHover(t.name)}
-                onPointerLeave={() => props.onHover(null)}
-              >
-                <span style={{ animationDelay: `${i * 25}ms` }}>
-                  <span>{termTitle(t.name)}</span>
-                  {values && playback && <Value values={values} playback={playback} />}
-                </span>
-              </button>
-            </PlainTerm>
+            <div key={t.name} className="run-label" data-kind={'kind' in t ? t.kind : undefined}>
+              <span>{termTitle(t.name)}</span>
+              {values && playback && <Value values={values} playback={playback} />}
+            </div>
           );
         })}
+      </div>
+      <div ref={marks} key={jointNames} className="run-joints" hidden={state !== 'ready'}>
+        {joints.map(({ name, title }, i) => (
+          <button
+            key={name}
+            type="button"
+            tabIndex={-1} // the same joints are buttons in the panel
+            data-mode={!joint ? undefined : name === joint ? 'on' : 'off'}
+            onClick={() => props.onJoint(name)}
+            data-joint={name}
+          >
+            <span>
+              <b>{i + 1}</b>
+              {name === joint && title}
+            </span>
+          </button>
+        ))}
       </div>
       {state === 'loading' && (
         <div className="run-message">

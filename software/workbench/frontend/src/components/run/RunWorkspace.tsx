@@ -27,6 +27,7 @@ import {
   useScores,
   useViewer,
 } from '../../api/client';
+import { jointsOf } from '../../lib/anatomy';
 import { scoreMotion } from '../../lib/motion';
 import { Playback } from '../../lib/playback';
 import { sortTests } from '../../lib/tests';
@@ -111,6 +112,8 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
   const [layer, setLayer] = useState<Layer>('rewards');
   const [picked, setPicked] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
+  const [joint, setJoint] = useState<string | null>(null);
+  const [overJoint, setOverJoint] = useState<string | null>(null);
   const showTab = (id: TabId) => {
     if (id === tab.id && !phone) return setShut(!shut);
     setShut(false);
@@ -121,8 +124,18 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
   const pick = (id: string | null) => {
     setHovered(null);
     setPicked(id === picked ? null : id);
+    setJoint(null);
+    setOverJoint(null);
   };
   const terms = recipe.data && tab.id === 'logic' ? layerTerms(recipe.data, layer) : [];
+  const marked = hovered ?? picked;
+  // The only term of a list needs no choice to be shown on the robot.
+  const shown = terms.find((term) => term.name === marked) ?? (terms.length === 1 ? terms[0] : undefined);
+  const joints = shown ? jointsOf(shown) : [];
+  const pickJoint = (name: string) => {
+    if (!picked && shown) setPicked(shown.name);
+    setJoint(name === joint && picked ? null : name);
+  };
 
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -200,12 +213,15 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
             layer={layer}
             onLayer={(value) => {
               setLayer(value);
-              setPicked(null);
+              if (picked) pick(null);
             }}
             picked={picked}
-            marked={hovered ?? picked}
+            marked={marked}
             onPick={pick}
             onHover={setHovered}
+            joint={overJoint ?? joint}
+            onJoint={pickJoint}
+            onJointHover={setOverJoint}
             // The recording stands still behind the live simulation.
             scores={live ? null : points}
             playback={live ? null : playback}
@@ -244,7 +260,11 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
           onTest={(name) => set({ test: name })}
           terms={terms}
           picked={picked}
-          marked={hovered ?? picked}
+          marked={marked ?? (overJoint && shown ? shown.name : null)}
+          joints={joints}
+          joint={overJoint ?? joint}
+          onJoint={pickJoint}
+          onJointHover={setOverJoint}
           onPick={(id) => {
             if (id && tab.id !== 'logic') return showTab('logic');
             if (id !== picked) pick(id);

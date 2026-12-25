@@ -135,18 +135,12 @@
 }
 
 .run-pins line {
-  stroke: var(--mantine-color-dimmed);
-  opacity: 0.55;
-}
-
-.run-pins line[data-mode='on'] {
   stroke: var(--run-good);
   stroke-width: 2;
-  opacity: 1;
 }
 
-.run-pins line[data-mode='off'] {
-  opacity: 0.12;
+.run-pins line[data-shown='false'] {
+  display: none;
 }
 
 .run-pins circle {
@@ -163,61 +157,128 @@
   opacity: 0.25;
 }
 
-/* The 3D code moves the button, so what is animated is inside it. */
-.run-pins > button {
+.run-pins g[data-joints='true'],
+.run-pins svg[data-joints='true'],
+.run-pins svg[data-joints='true'] ~ .run-label {
+  opacity: 0;
+}
+
+.run-pins svg:not([data-joints='true']) > g:not([data-joints='true']) > circle {
+  cursor: pointer;
+  pointer-events: all;
+}
+
+.run-label {
   position: absolute;
   top: 0;
   left: 0;
-  width: 184px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-  pointer-events: auto;
-}
-
-.run-pins > button > span {
   display: flex;
   gap: 8px;
   align-items: center;
+  width: 184px;
   height: 28px;
   padding: 0 10px;
   font-size: 13px;
   background: var(--run-card);
   border: var(--run-border);
+  border-color: var(--run-good);
   border-radius: var(--mantine-radius-md);
-  transition:
-    border-color 0.15s,
-    opacity 0.2s;
-  animation: run-pop 0.25s backwards;
 }
 
-.run-pins > button > span > :first-child {
+.run-label > :first-child {
   flex: 1;
   overflow: hidden;
-  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.run-pins > button > span > .tabular {
+.run-label > .tabular {
   font-weight: 600;
   color: var(--run-good);
 }
 
-.run-pins > button[data-kind='penalty'] .tabular {
+.run-label[data-kind='penalty'] .tabular {
   color: var(--run-bad);
 }
 
-.run-pins > button:hover > span,
-.run-pins > button[data-mode='on'] > span {
-  border-color: var(--run-good);
+.run-joints {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 
-.run-pins > button[data-mode='off'] > span {
-  opacity: 0.4;
+/* The 3D code moves the button to the joint, and what is inside is centred on it. */
+.run-joints > button {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+.run-joints > button[data-mode='on'] {
+  z-index: 1;
+}
+
+.run-joints span {
+  position: absolute;
+  top: -10px;
+  left: -10px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: auto;
+  border-radius: 10px;
+}
+
+.run-joints > button[data-mode='on'] > span {
+  padding-right: 10px;
+  background: var(--run-card);
+  box-shadow: 0 0 0 1.5px var(--run-good);
+}
+
+.run-joints > button[data-mode='off'] > span {
+  opacity: 0.35;
+}
+
+.run-joints b,
+.run-joint > b {
+  width: 20px;
+  height: 20px;
+  font-size: 11px;
+  line-height: 20px;
+  color: #fff;
+  text-align: center;
+  background: var(--mantine-color-teal-8);
+  border-radius: 50%;
+}
+
+.run-joint-list {
+  margin: 8px 0;
+}
+
+.run-joint-list > :last-child {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 16px;
+}
+
+.run-joint {
+  grid-template-columns: 20px minmax(0, 1fr);
+}
+
+.run-joint small {
+  display: block;
+  font-size: 12px;
+  color: var(--mantine-color-dimmed);
 }
 
 .run-rail {
@@ -661,7 +722,7 @@
     width: 116px;
   }
 
-  .run-pins > button {
+  .run-label {
     width: 150px;
   }
 

@@ -165,24 +165,47 @@ try {
 
   // Click a part of the training logic: its explanation, and the same mark on the robot.
   await tab('訓練邏輯').click();
-  await page.locator('.run-pins button', { hasText: '線速度追蹤' }).click();
+  await page.locator('.run-term', { hasText: '線速度追蹤' }).click();
   await page.getByText('這段動作的獎勵變化').waitFor();
   await page.getByText('藍是指令，橘是實際').waitFor();
   await shot('logic-robot');
   await page.keyboard.press('Escape');
   await page.getByText('當下總獎勵').waitFor();
+  await page.mouse.move(900, 700);
   await page.locator('.run-term', { hasText: '線速度追蹤' }).hover();
   await page.getByRole('tooltip').getByText('跟上前後左右速度').waitFor();
   await page.getByRole('tooltip').getByText('Linear velocity tracking · track_lin_vel').waitFor();
   await shot('plain');
-  await page.getByText('Observation', { exact: true }).click();
-  await page.locator('.run-pins button', { hasText: '關節位置' }).waitFor();
+  // Only the row under the mouse has a label and a line, and the label is beside the row.
   await page.waitForTimeout(500);
+  assert.equal(await page.locator('.run-label:visible').count(), 1);
+  assert.equal(await page.locator('.run-pins line:visible').count(), 1);
   const middle = async (selector) => {
-    const box = await page.locator(selector, { hasText: '關節位置' }).boundingBox();
+    const box = await page.locator(selector, { hasText: '線速度追蹤' }).boundingBox();
     return box.y + box.height / 2;
   };
-  assert(Math.abs((await middle('.run-term')) - (await middle('.run-pins button'))) < 1.5, 'the label is not beside its row');
+  assert(Math.abs((await middle('.run-term')) - (await middle('.run-label'))) < 1.5, 'the label is not beside its row');
+  // A dot that moves on while the mouse keeps still stays chosen, until the mouse leaves it.
+  const marks = page.locator('.run-term[data-marked="true"]');
+  await page.mouse.move(900, 700);
+  const dot = await page.locator('.run-pins circle[data-term="track_lin_vel"]').boundingBox();
+  await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
+  await marks.waitFor();
+  await page.waitForTimeout(1500);
+  assert.equal(await marks.count(), 1);
+  await page.mouse.move(700, 750);
+  await marks.waitFor({ state: 'detached' });
+  await page.getByText('Observation', { exact: true }).click();
+  // A term about joints numbers them, the same in the list and on the robot.
+  await page.locator('.run-term', { hasText: '關節位置' }).click();
+  assert.equal(await page.locator('.run-joints button').count(), 14);
+  const numbers = (selector) => page.locator(`${selector} b`).allTextContents();
+  assert.deepEqual(await numbers('.run-joint'), await numbers('.run-joints'));
+  await page.locator('.run-joint', { hasText: '左膝' }).hover();
+  await page.locator('.run-joints button[data-mode="on"] span', { hasText: '左膝' }).waitFor();
+  await shot('joints');
+  await page.locator('.run-joints span', { hasText: /^14$/ }).click();
+  await page.locator('.run-joint[data-marked="true"]', { hasText: 'right_ankle' }).waitFor();
 
   await page.goto(`${URL}/runs`);
   await page.getByText('0.04 m/s／2%').waitFor();
