@@ -382,7 +382,10 @@ export class Stage {
         const ring = hints.rings[i]!;
         ring.visible = true;
         ring.material.color.set(height < GROUND ? ON_GROUND : ACTUAL);
-        ring.position.set(foot.position.x, foot.position.y, 0.003);
+        const middle = next.set(0, 0, 0);
+        for (const point of this.feetPoints[i]!) middle.add(point);
+        middle.divideScalar(this.feetPoints[i]!.length || 1).applyMatrix4(foot.matrix);
+        ring.position.set(middle.x, middle.y, 0.003);
         return height;
       }) as [number, number];
       if (this.focus?.targetHeight) {
@@ -396,7 +399,7 @@ export class Stage {
     const push = motion?.push;
     if (push && playback) {
       const since = playback.position / motion.fps - push.start;
-      if (since > -0.35 && since < push.seconds + 0.25) {
+      if (since > -0.35 && since < push.seconds + 0.1) {
         const [x, y] = { front: [1, 0], back: [-1, 0], left: [0, 1], right: [0, -1] }[push.side] as [
           number,
           number,

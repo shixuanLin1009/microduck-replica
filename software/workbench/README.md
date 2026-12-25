@@ -38,7 +38,7 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
 
 - The robot plays a recording from the test, so nothing has to be simulated to watch it. A checkpoint that was never tested, or was tested before recording was added, needs **錄下動作** once. On an RTX 5090 that took 16 s in Isaac Lab and 25 s in mjlab.
 - Each test records one of its 16 robots: the first that fell, or else the one furthest from its command. A recording ends when the body tilts by 70°, so you see it start to fall, not lie on the floor.
-- The score of a moment is what the reward function **on disk at the time of the test** returned, times the run's weight at the end of its training. For an old run whose functions have changed since, it is not the score of that time. Terms that no longer exist have no score.
+- The score of a moment is what the reward function **on disk at the time of the test** returned, times the weight that the run had at that checkpoint. When a function or its settings have changed since the training, the term is marked, because the score is not the one the training saw. Terms that no longer exist have no score.
 - Click a term, its label or a part of the robot to see what it measures. Arrows compare the command (blue) with what the robot did (orange). How high a foot is comes from the shape of its sole; below 4 mm it counts as on the ground.
 - Click in a curve to go to the checkpoint nearest to that iteration.
 - Keys: `1` to `5` for the panels, space to play or pause, `Esc` to go back to all terms.

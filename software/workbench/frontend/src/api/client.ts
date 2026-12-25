@@ -89,10 +89,11 @@ export const useRewardDefaults = (engine: EngineId, task: string) =>
     enabled: Boolean(task),
   });
 
-export const useCurrentRecipe = (engine: EngineId, task: string) =>
+export const useCurrentRecipe = (engine: EngineId, task: string | null) =>
   useQuery({
     queryKey: ['recipe', engine, task],
-    queryFn: () => unwrap(client.GET('/api/recipe', { params: { query: { engine, task } } })),
+    queryFn: () => unwrap(client.GET('/api/recipe', { params: { query: { engine, task: task! } } })),
+    enabled: task !== null,
     retry: false,
   });
 

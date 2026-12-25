@@ -93,7 +93,8 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
   );
   const checkpoint =
     checkpoints.find((c) => c.file === wanted) ?? recorded ?? checkpoints[0] ?? null;
-  const recording = useRecording(summary, checkpoint?.file ?? null, own);
+  const iteration = checkpoint?.iteration ?? 0;
+  const recording = useRecording(summary, checkpoint?.file ?? null, own, recipe.data?.task);
 
   const tests = sortTests(recording.score?.motions ?? []);
   const wantedTest = search.get('test') ?? 'forward_fast';
@@ -101,8 +102,8 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
   const motion = useMotion(summary.id, checkpoint?.file ?? null, test).data ?? null;
   const playback = useMemo(() => motion && new Playback(motion.poses.length, motion.fps), [motion]);
   const points = useMemo(
-    () => (motion && recipe.data ? scoreMotion(motion, recipe.data) : null),
-    [motion, recipe.data],
+    () => (motion && recipe.data ? scoreMotion(motion, recipe.data, iteration) : null),
+    [motion, recipe.data, iteration],
   );
 
   const tab = TABS.find((t) => t.id === search.get('tab')) ?? TABS.find((t) => t.id === (training ? 'charts' : 'logic'))!;
@@ -179,6 +180,8 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
         {(data) => (
           <LogicPanel
             recipe={data}
+            engine={summary.engine}
+            iteration={iteration}
             layer={layer}
             onLayer={(value) => {
               setLayer(value);
@@ -273,6 +276,7 @@ function useRecording(
   run: Schemas['RunSummary'],
   file: string | null,
   scores: Score[],
+  guess: string | null | undefined,
 ): Recording {
   const engines = useEngines();
   const add = useAddScore();
@@ -282,7 +286,7 @@ function useRecording(
   const known = [run.task, ...scores.map((s) => s.settings.task)].find(
     (name) => name && tasks.includes(name),
   );
-  const task = known ?? chosen;
+  const task = known ?? chosen ?? tasks.find((name) => name === guess) ?? null;
   const score = scores.find((s) => s.settings.checkpoint.file === file);
   const start = () =>
     add.mutate(
@@ -381,7 +385,7 @@ function HeaderBar(props: {
             label: `第 ${c.iteration.toLocaleString('en-US')} 輪`,
           }))}
           onChange={(file) => file && props.onCheckpoint(file)}
-          style={{ flex: '0 0 auto', width: phone ? 116 : 150 }}
+          style={{ flex: '0 0 auto', width: phone ? 134 : 150 }}
           comboboxProps={{ width: 220, position: 'bottom-start' }}
           renderOption={({ option }) => (
             <Group justify="space-between" w="100%" wrap="nowrap">

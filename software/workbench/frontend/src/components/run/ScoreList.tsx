@@ -20,7 +20,7 @@ export function ScoreList(props: {
       {recording.setTask && (
         <Select
           label="任務"
-          description="這筆訓練沒有記錄是哪個任務，請選一個"
+          description="這筆訓練沒有記錄是哪個任務，請確認"
           data={recording.tasks}
           value={recording.task}
           onChange={recording.setTask}

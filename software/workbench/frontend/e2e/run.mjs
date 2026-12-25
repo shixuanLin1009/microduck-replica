@@ -278,6 +278,11 @@ try {
     assert(overflow <= 0, `${path} is ${overflow}px too wide on a phone`);
     if (path !== '/runs') await shot(`phone${path.slice(0, 9).replace(/\W/g, '-')}`);
   }
+  // On a phone the robot stays in sight while the data below it scrolls.
+  await page.goto(`${URL}/runs/${ran}?tab=settings`);
+  await page.getByText('PPO 設定').scrollIntoViewIfNeeded();
+  assert(await page.evaluate(() => window.scrollY > 100), 'nothing to scroll');
+  assert.equal(Math.round((await page.locator('.run-stage').boundingBox()).y), 56);
   assert.deepEqual(problems, []);
   console.log('all browser checks passed');
 } catch (error) {

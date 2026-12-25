@@ -482,6 +482,10 @@
   border-radius: var(--mantine-radius-md);
 }
 
+.run-timeline > :not(.run-track) {
+  flex-shrink: 0;
+}
+
 .run-test-select {
   flex: none;
   width: 150px;

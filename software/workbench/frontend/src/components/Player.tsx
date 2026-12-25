@@ -11,6 +11,8 @@ import {
   Text,
 } from '@mantine/core';
 
+import { useEffect, useState } from 'react';
+
 import { useCloseViewer, type View } from '../api/client';
 import { Section, showError } from './common';
 import { passKeysOn, RobotControls } from './RobotControls';
@@ -78,6 +80,12 @@ export function Player({ view }: { view: View }) {
 
 /** Viser's picture, or why there is none yet. */
 export function Picture({ view, className }: { view: View; className?: string }) {
+  const [picture, setPicture] = useState<Window | null>(null);
+  const steerable = view.robot !== null;
+  // The picture is often there about a second before the robot takes commands.
+  useEffect(() => {
+    if (picture && steerable) prepare(picture);
+  }, [picture, steerable]);
   if (view.status === 'starting') {
     return (
       <Center mih={300} h="100%">
@@ -103,7 +111,7 @@ export function Picture({ view, className }: { view: View; className?: string })
       title="機器人 3D 畫面"
       src={PICTURE}
       className={className}
-      onLoad={({ currentTarget }) => view.robot && prepare(currentTarget.contentWindow!)}
+      onLoad={({ currentTarget }) => setPicture(currentTarget.contentWindow)}
     />
   );
 }

@@ -1,8 +1,9 @@
 import { Alert, Button, Group, SegmentedControl, Stack, Text } from '@mantine/core';
 import { IconArrowLeft } from '@tabler/icons-react';
 
+import { type EngineId, useCurrentRecipe } from '../../api/client';
 import { formatNumber } from '../../lib/metrics';
-import { finalWeight, type Scores, signed } from '../../lib/motion';
+import { isComputedDifferently, type Scores, signed, weightAt } from '../../lib/motion';
 import { type Playback, useFrame } from '../../lib/playback';
 import { points, type Recipe, type Reward, rewardGroups, type Term, termTitle } from '../../lib/terms';
 import { Loop, OtherSettings, RecipeNotes, RewardDetails, TermCard } from '../RecipeView';
@@ -29,6 +30,9 @@ export function layerTerms(recipe: Recipe, layer: Layer): (Term | Reward)[] {
 
 interface Props {
   recipe: Recipe;
+  engine: EngineId;
+  /** Of the checkpoint on screen. */
+  iteration: number;
   layer: Layer;
   onLayer: (layer: Layer) => void;
   picked: string | null;
@@ -105,6 +109,8 @@ const KINDS = { reward: '加分', penalty: '扣分', off: '沒有作用（權重
 
 function RewardList(props: Props) {
   const { recipe, scores, playback } = props;
+  const { data: current } = useCurrentRecipe(props.engine, recipe.task);
+  const changed = current ? recipe.rewards.filter((term) => isComputedDifferently(term, current)) : [];
   const measured = recipe.rewards.some((term) => term.contribution !== null);
   const measure = measured ? 'contribution' : 'weight';
   return (
@@ -120,7 +126,8 @@ function RewardList(props: Props) {
             </Text>
           </div>
           <Text size="xs" c="dimmed" style={{ flex: 1 }}>
-            目前的計分函式算出的值，乘上這筆訓練最後的權重。
+            目前的計分函式算出的值，乘上這個檢查點當時的權重。
+            {changed.length > 0 && '標 * 的項目後來改過計分方式，和訓練時的分數不同。'}
           </Text>
         </Group>
       ) : (
@@ -134,7 +141,12 @@ function RewardList(props: Props) {
           <div key={kind}>
             <Heading title={KINDS[kind]} />
             {terms.map((term) => (
-              <Row key={term.name} {...props} term={term} />
+              <Row
+                key={term.name}
+                {...props}
+                term={term}
+                changed={scores !== null && changed.includes(term)}
+              />
             ))}
           </div>
         ))}
@@ -143,7 +155,7 @@ function RewardList(props: Props) {
   );
 }
 
-function Row(props: Props & { term: Term | Reward }) {
+function Row(props: Props & { term: Term | Reward; changed?: boolean }) {
   const { term, marked, onPick, onHover, scores, playback } = props;
   const reward = isReward(term) ? term : null;
   const measured = props.recipe.rewards.some((r) => r.contribution !== null);
@@ -157,22 +169,31 @@ function Row(props: Props & { term: Term | Reward }) {
       onClick={() => onPick(term.name)}
       onPointerEnter={() => onHover(term.name)}
     >
-      <span>{termTitle(term.name)}</span>
+      <span>
+        {termTitle(term.name)}
+        {props.changed && ' *'}
+      </span>
       {reward &&
         (values && playback ? (
           <>
-            <Bar values={values} playback={playback} />
+            <Bar values={values} largest={scores!.largest} playback={playback} />
             <Value values={values} playback={playback} />
           </>
         ) : (
           <>
             <span />
-            <span className="tabular">{formatNumber(measured ? reward.contribution : points(reward, 'weight'))}</span>
+            <span className="tabular nowrap">
+              {plain(measured ? reward.contribution : points(reward, 'weight'))}
+            </span>
           </>
         ))}
     </button>
   );
 }
+
+/** Without the powers of ten that very small numbers get. */
+const plain = (value: number | null) =>
+  value && Math.abs(value) < 0.001 ? '≈ 0' : formatNumber(value);
 
 /** The number at the frame on screen. */
 export function Value(props: { values: number[]; playback: Playback; digits?: number }) {
@@ -180,9 +201,9 @@ export function Value(props: { values: number[]; playback: Playback; digits?: nu
   return <span className="tabular">{signed(props.values[frame] ?? 0, props.digits)}</span>;
 }
 
-function Bar({ values, playback }: { values: number[]; playback: Playback }) {
+function Bar(props: { values: number[]; largest: number; playback: Playback }) {
+  const { values, largest, playback } = props;
   const frame = useFrame(playback);
-  const largest = Math.max(0.02, ...values.map(Math.abs));
   return (
     <span className="run-bar" aria-hidden>
       <i style={{ transform: `scaleX(${Math.abs(values[frame] ?? 0) / largest})` }} />
@@ -190,7 +211,9 @@ function Bar({ values, playback }: { values: number[]; playback: Playback }) {
   );
 }
 
-function RewardPage({ term, recipe, scores, playback }: Props & { term: Reward }) {
+function RewardPage(props: Props & { term: Reward }) {
+  const { term, recipe, engine, iteration, scores, playback } = props;
+  const { data: current } = useCurrentRecipe(engine, recipe.task);
   const values = scores?.terms.get(term.name);
   return (
     <>
@@ -208,11 +231,16 @@ function RewardPage({ term, recipe, scores, playback }: Props & { term: Reward }
             <Value values={values} playback={playback} />
           </Number>
         )}
-        <Number label={term.stages?.length ? `最後的權重，從 ${formatNumber(term.weight)} 開始調整` : '權重'}>
-          {formatNumber(finalWeight(term))}
+        <Number label={term.stages?.length ? `這個檢查點當時的權重，從 ${formatNumber(term.weight)} 開始調整` : '權重'}>
+          {formatNumber(weightAt(term, iteration))}
         </Number>
       </Group>
       {values && playback && <Curve kind={term.kind} values={values} playback={playback} />}
+      {values && current && isComputedDifferently(term, current) && (
+        <Alert color="yellow">
+          計分方式在這筆訓練之後改過。每一刻的分數是用目前的程式碼算的，和訓練時的分數不同。
+        </Alert>
+      )}
       {scores && !values && term.kind !== 'off' && (
         <Alert color="yellow">目前的程式碼已經沒有這一項，所以沒有每一刻的分數。</Alert>
       )}
