@@ -6,6 +6,8 @@ the same search works on the files on disk now and on the copy saved with an ear
 
 import ast
 import logging
+import math
+import operator
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -191,6 +193,7 @@ class CodeIndex:
     """Finds functions and settings in a set of files."""
 
     def __init__(self, files: list[CodeFile], texts: dict[str, str]):
+        self.all_files = files
         self._files = [file for file in files if file.module and file.name in texts]
         self._texts = texts
 
@@ -504,3 +507,169 @@ class TaskCode:
             if isinstance(node, (ast.ClassDef, ast.FunctionDef)):
                 return CodeRef(**self._index._ref(module, node))
         return None
+
+    # Single values ----------------------------------------------------------------------------
+
+    def place(self, name: str, value: object) -> CodeRef | None:
+        """Where ``name`` gets this value. A named constant counts as the place, because that is
+        where you change it. None when no statement gives exactly this value, which is so for the
+        framework's own defaults."""
+        found: list[tuple[bool, CodeRef]] = []
+        for module, node in self._reached:
+            for expression, at in _given(node, name):
+                known, result, origin = self._value(module, expression, node)
+                if known and _equal(result, value):
+                    ref = CodeRef(**self._index._ref(*(origin or (module, at))))
+                    found.append((ref.own, ref))
+        # Your own project overrides the framework.
+        return next((ref for own, ref in found if own), found[0][1] if found else None)
+
+    def definition(self, part: str) -> CodeRef | None:
+        """A function of your own project that this task calls, by a part of its name."""
+        for module, node in self._reached:
+            for item in ast.walk(node):
+                if isinstance(item, ast.Name) and part in item.id:
+                    found = self._index._find(module.file.module, item.id)
+                elif isinstance(item, ast.Attribute) and part in item.attr:
+                    found = self._attribute(module, item)
+                else:
+                    continue
+                if found and found[0].file.own and isinstance(found[1], ast.FunctionDef):
+                    return CodeRef(**self._index._ref(*found))
+        return None
+
+    def _attribute(self, module: _Module, node: ast.Attribute) -> tuple[_Module, ast.stmt] | None:
+        """``c.VIN`` after ``from . import constants as c``."""
+        if not isinstance(node.value, ast.Name):
+            return None
+        source, name = module.imports.get(node.value.id, ("", ""))
+        return self._index._find(f"{source}.{name}", node.attr)
+
+    def file(self, path: str) -> CodeRef | None:
+        """A file that is not Python, such as a list of parameters."""
+        for file in self._index.all_files:
+            if str(file.path) == path:
+                return CodeRef(file=file.name, path=path, line=1, own=file.own, text="")
+        return None
+
+    def _value(
+        self, module: _Module, node: ast.expr, scope: ast.stmt, depth: int = 0
+    ) -> tuple[bool, object, tuple[_Module, ast.stmt] | None]:
+        """(known, value, the constant it was read from) of a simple expression."""
+        unknown = (False, None, None)
+        if depth > 6:
+            return unknown
+
+        def inner(part: ast.expr):
+            return self._value(module, part, scope, depth + 1)
+
+        if isinstance(node, ast.Constant):
+            return True, node.value, None
+        if isinstance(node, (ast.Tuple, ast.List)):
+            parts = [inner(item) for item in node.elts]
+            return all(p[0] for p in parts), [p[1] for p in parts], None
+        if isinstance(node, ast.Dict):
+            keys = [inner(key) if key else unknown for key in node.keys]
+            values = [inner(item) for item in node.values]
+            if not all(part[0] for part in [*keys, *values]):
+                return unknown
+            return True, {k[1]: v[1] for k, v in zip(keys, values, strict=True)}, None
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            known, value, origin = inner(node.operand)
+            return (True, -value, origin) if known and _is_number(value) else unknown
+        if isinstance(node, ast.BinOp) and type(node.op) in _OPERATIONS:
+            left, right = inner(node.left), inner(node.right)
+            if left[0] and right[0] and _is_number(left[1]) and _is_number(right[1]):
+                try:
+                    return True, _OPERATIONS[type(node.op)](left[1], right[1]), None
+                except (ZeroDivisionError, OverflowError):
+                    return unknown
+            return unknown
+        if isinstance(node, ast.Subscript):
+            known, value, origin = inner(node.value)
+            key = inner(node.slice)
+            try:
+                return (True, value[key[1]], origin) if known and key[0] else unknown
+            except (IndexError, KeyError, TypeError):
+                return unknown
+        if isinstance(node, ast.Name):
+            if isinstance(scope, ast.FunctionDef) and depth == 0:
+                position = _parameter(scope, node.id)
+                if position is not None:
+                    return self._argument(module, scope, node.id, position)
+            found = self._index._find(module.file.module, node.id)
+        elif isinstance(node, ast.Attribute):
+            found = self._attribute(module, node)
+        else:
+            return unknown
+        expression = getattr(found[1], "value", None) if found else None
+        if not isinstance(expression, ast.expr):
+            return unknown
+        known, value, _ = self._value(found[0], expression, found[1], depth + 1)
+        return known, value, found
+
+    def _argument(self, module: _Module, function: ast.FunctionDef, name: str, position: int):
+        """The value a parameter gets where this task calls the function, or else its default."""
+        for caller, node in self._reached:
+            for call in ast.walk(node):
+                if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
+                    continue
+                target = self._index._find(caller.file.module, call.func.id)
+                if target is None or target[1] is not function:
+                    continue
+                given = next((k.value for k in call.keywords if k.arg == name), None)
+                if given is None and position < len(call.args):
+                    given = call.args[position]
+                if given is not None:
+                    return self._value(caller, given, node, 1)
+        defaults = function.args.defaults
+        first = len(function.args.args) - len(defaults)
+        if position >= first:
+            return self._value(module, defaults[position - first], function, 1)
+        return False, None, None
+
+
+_OPERATIONS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+}
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _parameter(function: ast.FunctionDef, name: str) -> int | None:
+    names = [argument.arg for argument in function.args.args]
+    return names.index(name) if name in names else None
+
+
+def _given(node: ast.stmt, name: str) -> Iterator[tuple[ast.expr, ast.AST]]:
+    """Expressions that a statement gives to ``name``, with the line to show; the last one in a
+    statement counts, so it comes first."""
+    found = []
+    for item in ast.walk(node):
+        if isinstance(item, ast.keyword) and item.arg == name:
+            found.append((item.value, item))
+        elif isinstance(item, (ast.Assign, ast.AnnAssign)) and item.value is not None:
+            targets = item.targets if isinstance(item, ast.Assign) else [item.target]
+            for target in targets:
+                if (_chain(target) or [None])[-1] == name:
+                    found.append((item.value, item))
+        elif isinstance(item, ast.Dict):
+            for key, value in zip(item.keys, item.values, strict=True):
+                if isinstance(key, ast.Constant) and key.value == name:
+                    found.append((value, value))
+    yield from sorted(found, key=lambda pair: -pair[1].lineno)
+
+
+def _equal(found: object, value: object) -> bool:
+    if isinstance(found, (list, tuple)) and isinstance(value, (list, tuple)):
+        return len(found) == len(value) and all(map(_equal, found, value))
+    if isinstance(found, dict) and isinstance(value, dict):
+        return found.keys() == value.keys() and all(_equal(found[k], value[k]) for k in found)
+    if _is_number(found) and _is_number(value):
+        return math.isclose(found, value, rel_tol=1e-9)
+    return type(found) is type(value) and found == value

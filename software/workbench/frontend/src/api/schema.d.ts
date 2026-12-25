@@ -195,6 +195,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Current Environment
+         * @description The simulated world that the code on disk now gives. Slow after a change to the code.
+         */
+        get: operations["current_environment_api_environment_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/environment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Run Environment
+         * @description The simulated world that a run was trained in.
+         */
+        get: operations["run_environment_api_runs__run_id__environment_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/code": {
         parameters: {
             query?: never;
@@ -539,6 +579,24 @@ export interface components {
             /** Missing */
             missing: string[];
         };
+        /** Datasheet */
+        Datasheet: {
+            /**
+             * Voltage
+             * @default 7.4
+             */
+            voltage: number;
+            /**
+             * Stall Torque
+             * @default 1.471
+             */
+            stall_torque: number;
+            /**
+             * No Load Speed
+             * @default 11.83
+             */
+            no_load_speed: number;
+        };
         /** EngineInfo */
         EngineInfo: {
             /**
@@ -554,6 +612,52 @@ export interface components {
             tasks: string[];
             /** Problem */
             problem: string | null;
+        };
+        /** Environment */
+        Environment: {
+            /**
+             * Engine
+             * @enum {string}
+             */
+            engine: "isaaclab" | "mjlab";
+            /** Task */
+            task: string | null;
+            /** Task Guessed */
+            task_guessed: boolean;
+            /** Run Id */
+            run_id: string | null;
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "saved" | "current";
+            /** Simulation Step S */
+            simulation_step_s: number | null;
+            /** Actions Per Second */
+            actions_per_second: number | null;
+            /** Groups */
+            groups: components["schemas"]["SettingGroup"][];
+            motor: components["schemas"]["Motor"] | null;
+            /** Fit */
+            fit: ("feetech" | "luwu") | null;
+            /** Fits */
+            fits: {
+                [key: string]: components["schemas"]["Motor"];
+            };
+            /**
+             * @default {
+             *       "voltage": 7.4,
+             *       "stall_torque": 1.471,
+             *       "no_load_speed": 11.83
+             *     }
+             */
+            datasheet: components["schemas"]["Datasheet"];
+            /** Backlash */
+            backlash: boolean;
+            /** Other */
+            other: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
         };
         /** FileChange */
         FileChange: {
@@ -718,6 +822,20 @@ export interface components {
             terms: string[];
             /** Rewards */
             rewards: number[][];
+        };
+        /**
+         * Motor
+         * @description What decides the strongest torque at each speed, before friction.
+         */
+        Motor: {
+            /** Kt */
+            kt: number;
+            /** Resistance */
+            resistance: number;
+            /** Max Pwm */
+            max_pwm: number;
+            /** Max Current */
+            max_current?: number | null;
         };
         /** Part */
         Part: {
@@ -1031,12 +1149,40 @@ export interface components {
             terms: components["schemas"]["Term"][];
             override: components["schemas"]["CodeRef"] | null;
         };
+        /** Setting */
+        Setting: {
+            /** Id */
+            id: string;
+            /** Term */
+            term?: string | null;
+            /** Path */
+            path: string;
+            value: components["schemas"]["JsonValue"];
+            /** Mode */
+            mode?: string | null;
+            /**
+             * Stages
+             * @default []
+             */
+            stages: components["schemas"]["Stage"][];
+            place?: components["schemas"]["CodeRef"] | null;
+        };
         /** SettingChange */
         SettingChange: {
             /** Name */
             name: string;
             before: components["schemas"]["JsonValue"];
             after: components["schemas"]["JsonValue"];
+        };
+        /** SettingGroup */
+        SettingGroup: {
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "motor" | "joint_friction" | "supply" | "sensors" | "body" | "contact" | "terrain" | "disturbance" | "physics";
+            /** Settings */
+            settings: components["schemas"]["Setting"][];
         };
         /** SettingRef */
         SettingRef: {
@@ -1637,6 +1783,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Recipe"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    current_environment_api_environment_get: {
+        parameters: {
+            query: {
+                engine: "isaaclab" | "mjlab";
+                task: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Environment"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_environment_api_runs__run_id__environment_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Environment"];
                 };
             };
             /** @description Validation Error */

@@ -29,7 +29,7 @@ export interface Joint {
 }
 
 /** In the order of the robot's actuators. */
-const ROBOT_JOINTS: Joint[] = [
+export const ROBOT_JOINTS: Joint[] = [
   ...leg('left', '左', LEFT_LEG),
   { name: 'neck_pitch', title: '頸部俯仰', body: 'neck' },
   { name: 'head_pitch', title: '頭部俯仰', body: 'neck_pitch' },

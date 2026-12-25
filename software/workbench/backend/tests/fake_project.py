@@ -41,7 +41,36 @@ class DuckEnvCfg(BaseEnvCfg):
 
     def __post_init__(self):
         self.rewards.air_time.weight = 3.0
+
+    scene = SceneCfg(robot=DUCK)
+
+
+from .robot import DUCK  # at the end, so that the lines above keep their numbers
 ''',
+    "src/microduck_hd1910_isaaclab/constants.py": """\
+KT = 0.6
+VIN_RANGE = (6.4, 8.4)
+DELAY = (3, 6)
+OTHER_ARMATURE = 0.001
+ARMATURE = 0.002
+""",
+    "src/microduck_hd1910_isaaclab/robot.py": """\
+from . import constants as c
+
+
+def with_motor(cfg, armature=c.OTHER_ARMATURE):
+    return Actuator(
+        cfg,
+        motor=Motor(kt=c.KT, resistance=6.0 / 2),
+        armature=armature,
+        vin_range=c.VIN_RANGE,
+        vin_min=4.0,
+        min_delay=c.DELAY[0],
+    )
+
+
+DUCK = with_motor(None, c.ARMATURE)
+""",
     "src/microduck_hd1910_isaaclab/rewards.py": '''\
 def track_lin_vel(env, std):
     """Follow the commanded walking speed."""

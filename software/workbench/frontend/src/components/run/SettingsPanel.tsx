@@ -31,6 +31,9 @@ export function SettingsPanel({ detail, job }: { detail: Schemas['RunDetail']; j
           </Table.Tr>
         </Table.Tbody>
       </Table>
+      <Anchor component={Link} to={`/environment?from=run:${summary.id}`} size="sm">
+        這筆訓練的模擬環境參數（馬達、電壓、摩擦等）
+      </Anchor>
       {job && (
         <Anchor component={Link} to={`/jobs/${job.id}`} size="sm">
           工作與輸出紀錄

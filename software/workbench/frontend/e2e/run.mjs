@@ -233,6 +233,15 @@ try {
   await page.getByText('microduck_hd1910_isaaclab/env_cfg.py:9').first().waitFor();
   await page.getByRole('button', { name: /動作變化率/ }).click();
   await page.getByText('要改的是排程').waitFor();
+
+  // The simulated world: the motor's numbers, and where each one is set.
+  await page.getByRole('link', { name: '模擬環境' }).click();
+  await page.getByText('馬達能力').waitFor();
+  await page.getByText('microduck_hd1910_isaaclab/constants.py:1', { exact: true }).waitFor();
+  await page.getByRole('textbox', { name: '搜尋參數' }).fill('電壓範圍');
+  await page.getByText('6.4 到 8.4 V').waitFor();
+  assert.equal(await page.locator('.setting-row').count(), 1);
+  await shot('environment');
   await page.goto(`${URL}/runs`);
   await page.getByRole('link', { name: /slow_airtime/ }).click();
   await page.getByText('當下總獎勵').waitFor();
@@ -312,7 +321,7 @@ try {
 
   await page.setViewportSize({ width: 390, height: 844 });
   const [{ run_id: ran }] = await fetch(`${URL}/api/jobs`).then((r) => r.json());
-  for (const path of ['/', '/home', '/new', '/runs', `/runs/${ran}`, '/logic', '/jobs/2', '/parts']) {
+  for (const path of ['/', '/home', '/new', '/runs', `/runs/${ran}`, '/logic', '/environment', '/jobs/2', '/parts']) {
     await page.goto(URL + path);
     await page.waitForTimeout(800);
     const overflow = await page.evaluate(

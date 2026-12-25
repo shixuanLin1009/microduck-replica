@@ -105,6 +105,20 @@ export const useRunRecipe = (id: string, live = false) =>
     refetchInterval: live ? 15_000 : false,
   });
 
+export const useCurrentEnvironment = (engine: EngineId, task: string) =>
+  useQuery({
+    queryKey: ['environment', engine, task],
+    queryFn: () => unwrap(client.GET('/api/environment', { params: { query: { engine, task } } })),
+    retry: false,
+  });
+
+export const useRunEnvironment = (id: string) =>
+  useQuery({
+    queryKey: ['runs', id, 'environment'],
+    queryFn: () =>
+      unwrap(client.GET('/api/runs/{run_id}/environment', { params: { path: { run_id: id } } })),
+  });
+
 export const useRunCode = (id: string) =>
   useQuery({
     queryKey: ['runs', id, 'code'],
