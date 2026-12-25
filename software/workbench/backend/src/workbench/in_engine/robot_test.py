@@ -171,7 +171,13 @@ def _rounded(values: torch.Tensor, digits: int) -> list[list[float]]:
     ]
 
 
+def measure_all(terms) -> None:
+    """Engines skip reward terms whose weight is 0, also those that a curriculum turns on later."""
+    for term in terms:
+        if term is not None and term.weight == 0:
+            term.weight = 1.0
+
+
 def without_weights(rewards: torch.Tensor, weights: list[float]) -> torch.Tensor:
-    """Engines keep each term multiplied by its weight, and skip terms whose weight is 0."""
-    factors = [1 / weight if weight else 0.0 for weight in weights]
-    return rewards * torch.tensor(factors, device=rewards.device)
+    """Engines keep each term multiplied by its weight."""
+    return rewards / torch.tensor(weights, device=rewards.device)

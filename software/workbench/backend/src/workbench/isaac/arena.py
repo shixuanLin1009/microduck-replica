@@ -55,7 +55,7 @@ from isaaclab_tasks.utils import resolve_task_config, setup_preset_cli
 
 # Python looks for modules beside this file, and what both engines share is one folder up.
 sys.path.append(str(Path(__file__).resolve().parents[1] / "in_engine"))
-from robot_test import NUM_ENVS, run_tests, without_weights
+from robot_test import NUM_ENVS, measure_all, run_tests, without_weights
 
 CAMERA_OFFSET = (0.46, -0.38, 0.24)
 CAMERA_TARGET_HEIGHT = 0.14
@@ -481,6 +481,7 @@ def main() -> None:
         prepare_play(env_cfg)
     else:
         prepare(env_cfg, NUM_ENVS)
+        measure_all(vars(env_cfg.rewards).values())
     with launch_simulation(env_cfg, args), contextlib.ExitStack() as cleanup:
         agent_cfg = cli_args.update_rsl_rl_cfg(agent_cfg, args)
         env_cfg.seed = agent_cfg.seed

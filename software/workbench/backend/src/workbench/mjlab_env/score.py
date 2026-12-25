@@ -21,7 +21,7 @@ from mjlab.utils.lab_api.math import quat_apply_inverse, quat_apply_yaw, yaw_qua
 from mjlab.utils.torch import configure_torch_backends
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "in_engine"))
-from robot_test import NUM_ENVS, run_tests, without_weights
+from robot_test import NUM_ENVS, measure_all, run_tests, without_weights
 
 # Where a push comes from, as a unit vector in the robot's heading frame.
 SIDES = {
@@ -97,6 +97,7 @@ def main() -> None:
     env_cfg.seed = agent_cfg.seed
     # Curricula count steps, so they would change the weights and commands during the test.
     env_cfg.curriculum = {}
+    measure_all(env_cfg.rewards.values())
     env_cfg.terminations.pop("time_out", None)
     env_cfg.events.pop("push_robot", None)
     for name in ("head_pose", "body_pose"):
