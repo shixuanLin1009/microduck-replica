@@ -27,7 +27,7 @@ export function CodePlace({ place, label }: { place: CodeRef; label?: string }) 
         )}
       </CopyButton>
       <Badge size="xs" variant="light" color={place.own ? 'green' : 'gray'} style={{ flexShrink: 0 }}>
-        {place.own ? '你的專案' : '引擎內建'}
+        {place.own ? '你的專案' : '框架內建'}
       </Badge>
     </Group>
   );

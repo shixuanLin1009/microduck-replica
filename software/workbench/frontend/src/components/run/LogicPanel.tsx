@@ -10,12 +10,19 @@ import { Loop, OtherSettings, RecipeNotes, RewardDetails, TermCard } from '../Re
 import { Heading } from './ScoreList';
 
 const LAYERS = [
-  { value: 'rewards', label: '怎麼計分' },
-  { value: 'observations', label: '看得到什麼' },
-  { value: 'events', label: '隨機干擾' },
-  { value: 'other', label: '其他' },
+  { value: 'rewards', label: '獎勵函數', english: 'Reward' },
+  { value: 'observations', label: '觀測', english: 'Observation' },
+  { value: 'actions', label: '動作', english: 'Action' },
+  { value: 'events', label: '領域隨機化', english: 'Domain Rand.' },
+  { value: 'other', label: '其他', english: 'Others' },
 ] as const;
 export type Layer = (typeof LAYERS)[number]['value'];
+
+const NOTES: Partial<Record<Layer, string>> = {
+  observations: '策略網路（Actor）的輸入。只供 Critic 使用的特權觀測列在「其他」。',
+  actions: '策略網路（Actor）的輸出。',
+  events: '訓練時每個環境的物理參數和初始狀態都不同，讓策略更能轉移到實機。',
+};
 
 const isReward = (term: Term): term is Reward => 'kind' in term;
 
@@ -77,17 +84,23 @@ export function LogicPanel(props: Props) {
         fullWidth
         size="xs"
         aria-label="訓練邏輯的哪一部分"
-        data={[...LAYERS]}
+        data={LAYERS.map(({ value, label, english }) => ({
+          value,
+          label: (
+            <span className="run-layer">
+              {label}
+              <small>{english}</small>
+            </span>
+          ),
+        }))}
         value={layer}
         onChange={(value) => props.onLayer(value as Layer)}
       />
       {layer === 'rewards' && <RewardList {...props} />}
-      {(layer === 'observations' || layer === 'events') && (
+      {NOTES[layer] && (
         <div onPointerLeave={() => props.onHover(null)}>
           <Text size="sm" c="dimmed" mb="xs">
-            {layer === 'observations'
-              ? '策略只能依靠這些資料決定動作。'
-              : '訓練時每隻機器人的條件都不同，動作才比較能搬到實機。'}
+            {NOTES[layer]}
           </Text>
           {terms.map((t) => (
             <Row key={`${t.group} ${t.name}`} {...props} term={t} />
@@ -97,7 +110,7 @@ export function LogicPanel(props: Props) {
       {layer === 'other' && (
         <>
           <Loop recipe={recipe} />
-          <OtherSettings recipe={recipe} without={['events']} />
+          <OtherSettings recipe={recipe} without={['actions', 'events']} />
         </>
       )}
       <RecipeNotes recipe={recipe} />
@@ -105,7 +118,7 @@ export function LogicPanel(props: Props) {
   );
 }
 
-const KINDS = { reward: '加分', penalty: '扣分', off: '沒有作用（權重是 0）' };
+const KINDS = { reward: '獎勵項', penalty: '懲罰項', off: '未啟用（權重為 0）' };
 
 function RewardList(props: Props) {
   const { recipe, scores, playback } = props;
@@ -122,18 +135,18 @@ function RewardList(props: Props) {
               <Value values={scores.total} playback={playback} digits={1} />
             </Text>
             <Text size="xs" c="dimmed">
-              這一刻的總分（每秒）
+              當下總獎勵（每秒）
             </Text>
           </div>
           <Text size="xs" c="dimmed" style={{ flex: 1 }}>
-            目前的計分函式算出的值，乘上這個檢查點當時的權重。
-            {changed.length > 0 && '標 * 的項目後來改過計分方式，和訓練時的分數不同。'}
+            以目前的獎勵函數計算，再乘上這個檢查點當時的權重。
+            {changed.length > 0 && '標 * 的獎勵函數後來修改過，數值和訓練時不同。'}
           </Text>
         </Group>
       ) : (
         <Text size="sm" c="dimmed">
-          {measured ? '數字是訓練最後 50 輪的平均得分。' : '數字是權重。'}
-          {props.live ? '每一刻的分數只有播放錄影時才有。' : '錄下動作後會改成每一刻的分數。'}
+          {measured ? '數值為訓練最後 50 輪的平均獎勵。' : '數值為權重。'}
+          {props.live ? '播放錄影時才有逐時刻的獎勵。' : '錄下動作後會改為逐時刻的獎勵。'}
         </Text>
       )}
       <Stack gap="sm" onPointerLeave={() => props.onHover(null)}>
@@ -227,7 +240,7 @@ function RewardPage(props: Props & { term: Reward }) {
       </div>
       <Group gap="xl">
         {values && playback && (
-          <Number label="這一刻的分數（每秒）">
+          <Number label="當下獎勵（每秒）">
             <Value values={values} playback={playback} />
           </Number>
         )}
@@ -238,11 +251,11 @@ function RewardPage(props: Props & { term: Reward }) {
       {values && playback && <Curve kind={term.kind} values={values} playback={playback} />}
       {values && current && isComputedDifferently(term, current) && (
         <Alert color="yellow">
-          計分方式在這筆訓練之後改過。每一刻的分數是用目前的程式碼算的，和訓練時的分數不同。
+          這個獎勵函數在這筆訓練之後修改過。逐時刻的獎勵是用目前的程式碼計算，和訓練時不同。
         </Alert>
       )}
       {scores && !values && term.kind !== 'off' && (
-        <Alert color="yellow">目前的程式碼已經沒有這一項，所以沒有每一刻的分數。</Alert>
+        <Alert color="yellow">目前的程式碼已經沒有這一項，所以沒有逐時刻的獎勵。</Alert>
       )}
       <RewardDetails term={term} recipe={recipe} />
     </>
@@ -279,7 +292,7 @@ function Curve(props: { kind: Reward['kind']; values: number[]; playback: Playba
         viewBox={`0 0 ${last} 80`}
         preserveAspectRatio="none"
         role="img"
-        aria-label="這段動作的分數變化"
+        aria-label="這段動作的獎勵變化"
         onPointerDown={({ currentTarget, clientX }) => {
           const box = currentTarget.getBoundingClientRect();
           playback.seek(Math.round(((clientX - box.left) / box.width) * last));
@@ -290,7 +303,7 @@ function Curve(props: { kind: Reward['kind']; values: number[]; playback: Playba
         <line className="playhead" x1={frame} x2={frame} y1={0} y2={80} />
       </svg>
       <Text size="xs" c="dimmed">
-        這段動作的分數變化，{signed(low, digits)} 到 {signed(high, digits)}
+        這段動作的獎勵變化，{signed(low, digits)} 到 {signed(high, digits)}
       </Text>
     </div>
   );

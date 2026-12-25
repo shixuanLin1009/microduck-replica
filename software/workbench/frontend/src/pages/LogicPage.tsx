@@ -45,7 +45,7 @@ export function LogicPage() {
     <Stack>
       <Title order={3}>訓練邏輯</Title>
       <Text size="sm" c="dimmed">
-        策略是怎麼訓練出來的：有哪些獎勵和懲罰，以及每一項在哪個檔案修改。
+        策略的訓練方式：獎勵函數、觀測、動作等設定，以及每一項在哪個檔案修改。
       </Text>
       <Select
         label="查看哪一個"

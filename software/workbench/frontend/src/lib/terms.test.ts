@@ -44,7 +44,7 @@ test('unknown terms are explained by their own description', () => {
   const code = { file: '', path: '', line: 1, own: true, text: 'def f():\n  """Keep the\n  beak shut.\n\n  More."""' };
   expect(termMeaning({ name: 'beak', code })).toBe('Keep the beak shut.');
   expect(termTitle('beak')).toBe('beak');
-  expect(termTitle('track_linear_velocity')).toBe('跟上前後左右速度');
+  expect(termTitle('track_linear_velocity')).toBe('線速度追蹤');
 });
 
 test('values are readable', () => {

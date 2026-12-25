@@ -221,7 +221,7 @@ function describe(reading: Reading, level: unknown): [string, string, ReactNode]
       ];
     }
     case 'tilt':
-      return [`${reading.degrees.toFixed(1)}°`, '身體傾斜的角度', colors('正上方', '身體的方向')];
+      return [`${reading.degrees.toFixed(1)}°`, '軀幹傾角', colors('正上方', '軀幹的方向')];
     case 'feet':
       return [
         `${(Math.max(...reading.heights) * 100).toFixed(1)} 公分`,
@@ -325,7 +325,7 @@ function TotalScore({ total }: { total: number[] }) {
   const last = Math.max(1, total.length - 1);
   return (
     <svg viewBox={`0 0 ${last} 100`} preserveAspectRatio="none" aria-hidden>
-      <title>總分</title>
+      <title>總獎勵</title>
       <polygon points={`0,100 ${points.join(' ')} ${last},100`} />
     </svg>
   );

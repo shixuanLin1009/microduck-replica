@@ -65,7 +65,7 @@ function Snapshot({ run, snapshot }: { run: Schemas['RunSummary']; snapshot: Sch
   );
   const groups = [
     { group: '你的專案', items: files.filter((f) => f.own).map((f) => f.name) },
-    { group: '引擎內建', items: files.filter((f) => !f.own).map((f) => f.name) },
+    { group: '框架內建', items: files.filter((f) => !f.own).map((f) => f.name) },
   ];
   return (
     <>

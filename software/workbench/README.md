@@ -3,7 +3,7 @@
 A web page for training and 3D work on your own PC. It never talks to a robot or drives motors.
 
 - **Train:** start, queue and stop Isaac Lab and mjlab runs, watch curves and logs, compare runs, and continue from a checkpoint. Runs started from a terminal are listed too.
-- **See a run:** click a run to see its robot walk in 3D, with tests, curves, training logic, code and settings beside it. Rewards and penalties are pinned to the part of the robot they measure, with the score of each moment.
+- **See a run:** click a run to see its robot walk in 3D, with tests, curves, training logic, code and settings beside it. Rewards and penalties are pinned to the part of the robot they measure, with the reward of each moment.
 - **Steer:** **即時操控** opens the simulation of a checkpoint, and a training shows its newest one. For Isaac Lab runs you can tell the robot where to walk, push it and throw balls at it.
 - **Test:** every finished training is tested: does it follow walking commands, and does it stay up when pushed. Click a test to play what happened.
 - **Understand:** the 訓練邏輯 page lists every reward and penalty of the running training or of the code on disk, with its real share of the score, its function, and the file and line where you change it.

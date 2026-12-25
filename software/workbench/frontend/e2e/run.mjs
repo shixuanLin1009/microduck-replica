@@ -36,6 +36,8 @@ writeFileSync(
   `[server]\nport = ${PORT}\nlauncher = "process"\nstate_dir = ${JSON.stringify(join(work, 'state'))}\n` +
     engine('isaaclab', isaac) +
     engine('mjlab', join(work, 'mjlab')) +
+    // A port that nothing uses, so this project counts as not running.
+    `[[projects]]\nname = "EBiM 機械手臂"\nport = ${PORT + 1}\n` +
     `[models]\nfolders = [${JSON.stringify(cad)}]\n`,
 );
 
@@ -155,14 +157,14 @@ try {
 
   // Click a part of the training logic: its explanation, and the same mark on the robot.
   await tab('訓練邏輯').click();
-  await page.locator('.run-pins button', { hasText: '跟上前後左右速度' }).click();
-  await page.getByText('這段動作的分數變化').waitFor();
+  await page.locator('.run-pins button', { hasText: '線速度追蹤' }).click();
+  await page.getByText('這段動作的獎勵變化').waitFor();
   await page.getByText('藍是指令，橘是實際').waitFor();
   await shot('logic-robot');
   await page.keyboard.press('Escape');
-  await page.getByText('這一刻的總分').waitFor();
-  await page.getByText('看得到什麼').click();
-  await page.locator('.run-pins button', { hasText: '關節角度' }).waitFor();
+  await page.getByText('當下總獎勵').waitFor();
+  await page.getByText('Observation', { exact: true }).click();
+  await page.locator('.run-pins button', { hasText: '關節位置' }).waitFor();
 
   await page.goto(`${URL}/runs`);
   await page.getByText('0.04 m/s／2%').waitFor();
@@ -181,18 +183,18 @@ try {
 
   // How it is trained: from the code on disk, and from a run with its saved code.
   await page.getByRole('link', { name: '訓練邏輯' }).click();
-  await page.getByText('獎勵（加分）').waitFor();
-  await page.getByText('懲罰（扣分）').waitFor();
+  await page.getByText('獎勵項（Reward）').waitFor();
+  await page.getByText('懲罰項（Penalty）').waitFor();
   await shot('logic');
-  await page.getByRole('button', { name: /跟上前後左右速度/ }).click();
+  await page.getByRole('button', { name: /線速度追蹤/ }).click();
   await page.getByText('Follow the commanded walking speed').waitFor();
   await shot('logic-open');
   await page.getByText('microduck_hd1910_isaaclab/env_cfg.py:9').first().waitFor();
-  await page.getByRole('button', { name: /動作變化太快/ }).click();
+  await page.getByRole('button', { name: /動作變化率/ }).click();
   await page.getByText('要改的是排程').waitFor();
   await page.goto(`${URL}/runs`);
   await page.getByRole('link', { name: /slow_airtime/ }).click();
-  await page.getByText('這一刻的總分').waitFor();
+  await page.getByText('當下總獎勵').waitFor();
   await tab('程式碼').click();
   await page.getByText('在訓練開始前一刻').waitFor();
   await page.getByRole('combobox', { name: '查看檔案' }).click();

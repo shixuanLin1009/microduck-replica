@@ -690,3 +690,13 @@
     animation: none !important;
   }
 }
+
+.run-layer {
+  display: grid;
+  line-height: 1.3;
+}
+
+.run-layer > small {
+  font-size: 10px;
+  font-weight: 400;
+}

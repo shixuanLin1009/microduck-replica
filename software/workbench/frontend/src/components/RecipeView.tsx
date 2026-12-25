@@ -33,28 +33,28 @@ import { Section } from './common';
 import { SERIES_COLORS } from './MetricChart';
 
 const KINDS = {
-  reward: { title: '獎勵（加分）', color: 0 },
-  penalty: { title: '懲罰（扣分）', color: 1 },
-  off: { title: '沒有作用（權重是 0）', color: 0 },
+  reward: { title: '獎勵項（Reward）', color: 0 },
+  penalty: { title: '懲罰項（Penalty）', color: 1 },
+  off: { title: '未啟用（權重為 0）', color: 0 },
 };
 
 const SECTIONS: Record<string, { title: string; note: string }> = {
-  commands: { title: '指令', note: '訓練時隨機給機器人的目標。' },
+  commands: { title: '指令（Command）', note: '訓練時隨機取樣，作為機器人的目標。' },
   observations: {
-    title: '觀測',
-    note: '「策略」是機器人自己看得到的資料；「評論家」只在訓練時用來估計分數，可以看到更多。',
+    title: '觀測（Observation）',
+    note: 'Actor 是策略網路在實機上也能取得的觀測；Critic 只在訓練時用來估計狀態價值，可以使用特權資訊。',
   },
-  actions: { title: '動作', note: '策略網路輸出的內容。' },
-  terminations: { title: '回合結束條件', note: '除了時間到以外，提早結束就拿不到後面的分數。' },
-  curriculum: { title: '難度排程', note: '訓練到指定的輪數後，自動換成新的數值。' },
-  events: { title: '隨機化與干擾', note: '每隻機器人的條件都不太一樣，讓學到的動作比較能搬到實機。' },
+  actions: { title: '動作（Action）', note: '策略網路輸出的內容。' },
+  terminations: { title: '終止條件（Termination）', note: '除了達到回合時限以外，提早終止就拿不到後續的獎勵。' },
+  curriculum: { title: '課程學習（Curriculum）', note: '訓練到指定的輪數後，自動換成新的數值。' },
+  events: { title: '領域隨機化（Domain Randomization）', note: '每個環境的物理參數和初始狀態都不同，讓策略更能轉移到實機。' },
 };
 const MODES: Record<string, string> = {
-  startup: '開始時一次',
-  reset: '每回合',
-  interval: '每隔一段時間',
+  startup: '啟動時',
+  reset: '回合重置時',
+  interval: '固定間隔',
 };
-const GROUPS: Record<string, string> = { policy: '策略', actor: '策略', critic: '評論家' };
+const GROUPS: Record<string, string> = { policy: 'Actor', actor: 'Actor', critic: 'Critic' };
 
 /** How a training works: the loop, its rewards and penalties, and where each is set. */
 export function RecipeView({ recipe }: { recipe: Recipe }) {
@@ -111,7 +111,7 @@ export function OtherSettings({ recipe, without = [] }: { recipe: Recipe; withou
           </Accordion.Item>
         ))}
       <Accordion.Item value="ppo">
-        <Accordion.Control>PPO 學習設定</Accordion.Control>
+        <Accordion.Control>PPO 超參數</Accordion.Control>
         <Accordion.Panel>
           <Values values={(recipe.agent.algorithm ?? {}) as Record<string, unknown>} />
         </Accordion.Panel>
@@ -129,14 +129,14 @@ export function Loop({ recipe }: { recipe: Recipe }) {
   const ppo = (agent.algorithm ?? {}) as Record<string, unknown>;
   const count = (kind: Reward['kind']) => recipe.rewards.filter((r) => r.kind === kind).length;
   const steps: [string, ReactNode][] = [
-    ['給指令', terms('commands').map((t) => termTitle(t.name)).join('、') || '–'],
-    ['讀感測資料', `${seen.length} 種資料，加上雜訊`],
+    ['指令取樣', terms('commands').map((t) => termTitle(t.name)).join('、') || '–'],
+    ['觀測', `${seen.length} 項觀測，加上雜訊`],
     [
-      '策略網路決定動作',
+      '策略網路輸出動作',
       `${Array.isArray(layers) ? layers.join(' → ') : '–'} 神經元，每秒 ${formatNumber(timing.actions_per_second)} 次`,
     ],
     ['物理模擬', `一步 ${formatNumber((timing.simulation_step_s ?? 0) * 1000)} 毫秒，一回合最多 ${formatNumber(timing.episode_s)} 秒`],
-    ['計分', `${count('reward')} 項加分、${count('penalty')} 項扣分`],
+    ['計算獎勵', `${count('reward')} 個獎勵項、${count('penalty')} 個懲罰項`],
     [
       'PPO 更新策略',
       `每 ${timing.steps_per_iteration ?? '–'} 步算一輪，起始學習率 ${formatNumber(ppo.learning_rate as number)}`,
@@ -157,7 +157,7 @@ export function Loop({ recipe }: { recipe: Recipe }) {
         ))}
       </SimpleGrid>
       <Text size="sm" c="dimmed" mt="sm">
-        做完第 6 步就回到第 1 步。總分是每一項「函式算出的值 × 權重」的總和，PPO 會讓總分高的動作更常出現。
+        做完第 6 步就回到第 1 步。總獎勵是每一項「函數值 × 權重」的總和，PPO 會更新策略，使累積獎勵越高越好。
       </Text>
     </Section>
   );
@@ -170,7 +170,7 @@ function Rewards({ recipe }: { recipe: Recipe }) {
   const largest = Math.max(...recipe.rewards.map((t) => Math.abs(points(t, measure))), 1e-9);
   return (
     <Section
-      title="獎勵與懲罰"
+      title="獎勵函數（Reward Function）"
       right={
         measured && (
           <SegmentedControl
@@ -179,7 +179,7 @@ function Rewards({ recipe }: { recipe: Recipe }) {
             value={measure}
             onChange={(value) => setChosen(value as Measure)}
             data={[
-              { value: 'contribution', label: '實際得分' },
+              { value: 'contribution', label: '實際獎勵' },
               { value: 'weight', label: '權重' },
             ]}
           />
@@ -188,8 +188,8 @@ function Rewards({ recipe }: { recipe: Recipe }) {
     >
       <Text size="sm" c="dimmed" mb="sm">
         {measure === 'contribution'
-          ? '長條是這筆訓練最後 50 輪的平均得分，也就是各項真正的影響。'
-          : '長條是權重；會隨訓練調整的項目用最後的權重。權重大不代表影響一定大，還要看函式算出的值。'}
+          ? '長條是這筆訓練最後 50 輪的平均獎勵，也就是各項真正的影響。'
+          : '長條是權重；會隨訓練調整的項目用最後的權重。權重大不代表影響一定大，還要看函數值。'}
         點一項可以看說明、程式碼和修改位置。
       </Text>
       <Stack>
@@ -266,7 +266,7 @@ export function RewardDetails({ term, recipe }: { term: Reward; recipe: Recipe }
     <Stack gap="sm">
       {termMeaning(term) && <Text size="sm">{termMeaning(term)}</Text>}
       {term.negative_function && (
-        <Text size="sm">這個函式本身算出來就是負值，所以權重是正的，效果仍然是扣分。</Text>
+        <Text size="sm">這個函式本身算出來就是負值，所以權重是正的，仍然屬於懲罰項。</Text>
       )}
       <Stack gap={6}>
         <Text size="sm" fw={600}>
@@ -283,7 +283,7 @@ export function RewardDetails({ term, recipe }: { term: Reward; recipe: Recipe }
         {builtIn && existing && (
           <>
             <Text size="sm">
-              權重是引擎內建的值，請不要直接改那個檔案。你的專案已經在下面這裡調整這一項，把權重加在這裡就好：
+              權重是訓練框架內建的值，請不要直接改那個檔案。你的專案已經在下面這裡調整這一項，把權重加在這裡就好：
             </Text>
             <CodeBlock place={existing} label="你的調整" />
           </>
@@ -291,7 +291,7 @@ export function RewardDetails({ term, recipe }: { term: Reward; recipe: Recipe }
         {builtIn && !existing && override && (
           <>
             <Text size="sm">
-              這是引擎內建的值，請不要直接改那個檔案。在你的專案裡覆寫同名的項目就好：
+              這是訓練框架內建的值，請不要直接改那個檔案。在你的專案裡覆寫同名的項目就好：
             </Text>
             <CodePlace place={override} label="覆寫的地方" />
           </>
@@ -316,10 +316,10 @@ export function RewardDetails({ term, recipe }: { term: Reward; recipe: Recipe }
         </Stack>
       )}
       {term.code ? (
-        <CodeBlock place={term.code} label="計分函式" />
+        <CodeBlock place={term.code} label="獎勵函數" />
       ) : (
         <Text size="sm">
-          找不到計分函式 <Code>{term.function ?? '–'}</Code> 的程式碼，可能已經刪除或改名。
+          找不到獎勵函數 <Code>{term.function ?? '–'}</Code> 的程式碼，可能已經刪除或改名。
         </Text>
       )}
     </Stack>
