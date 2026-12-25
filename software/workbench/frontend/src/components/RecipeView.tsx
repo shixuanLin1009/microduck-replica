@@ -31,6 +31,7 @@ import {
 import { CodeBlock, CodePlace } from './CodePlace';
 import { Section } from './common';
 import { SERIES_COLORS } from './MetricChart';
+import { PlainTerm, TermNames } from './Plain';
 
 const KINDS = {
   reward: { title: '獎勵項（Reward）', color: 0 },
@@ -224,12 +225,12 @@ function RewardRow({ term, measure, largest }: { term: Reward; measure: Measure;
   return (
     <div className="reward-row">
       <div>
-        <Text size="sm" fw={600}>
-          {termTitle(term.name)}
-        </Text>
-        <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-          {term.name}
-        </Text>
+        <PlainTerm term={term}>
+          <Text size="sm" fw={600} w="fit-content">
+            {termTitle(term.name)}
+          </Text>
+        </PlainTerm>
+        <TermNames name={term.name} />
       </div>
       <div className="reward-bar" aria-hidden>
         {value !== 0 && <span
@@ -383,11 +384,7 @@ export function TermCard({ term }: { term: Term }) {
         <Text size="sm" fw={600}>
           {termTitle(term.name)}
         </Text>
-        {termTitle(term.name) !== term.name && (
-          <Text size="xs" c="dimmed">
-            {term.name}
-          </Text>
-        )}
+        {termTitle(term.name) !== term.name && <TermNames name={term.name} />}
         {term.group && (
           <Badge size="xs" variant="light">
             {GROUPS[term.group] ?? term.group}

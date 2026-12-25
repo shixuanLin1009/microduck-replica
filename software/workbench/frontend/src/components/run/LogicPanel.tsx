@@ -6,15 +6,16 @@ import { formatNumber } from '../../lib/metrics';
 import { isComputedDifferently, type Scores, signed, weightAt } from '../../lib/motion';
 import { type Playback, useFrame } from '../../lib/playback';
 import { points, type Recipe, type Reward, rewardGroups, type Term, termTitle } from '../../lib/terms';
+import { Plain, PlainTerm, TermNames } from '../Plain';
 import { Loop, OtherSettings, RecipeNotes, RewardDetails, TermCard } from '../RecipeView';
 import { Heading } from './ScoreList';
 
 const LAYERS = [
-  { value: 'rewards', label: '獎勵函數', english: 'Reward' },
-  { value: 'observations', label: '觀測', english: 'Observation' },
-  { value: 'actions', label: '動作', english: 'Action' },
-  { value: 'events', label: '領域隨機化', english: 'Domain Rand.' },
-  { value: 'other', label: '其他', english: 'Others' },
+  { value: 'rewards', label: '獎勵函數', english: 'Reward', plain: '怎麼計分：哪些動作加分，哪些扣分。' },
+  { value: 'observations', label: '觀測', english: 'Observation', plain: '看得到什麼：機器人只能依靠這些資料決定動作。' },
+  { value: 'actions', label: '動作', english: 'Action', plain: '能控制什麼：每一步要送給馬達的目標。' },
+  { value: 'events', label: '領域隨機化', english: 'Domain Rand.', plain: '隨機干擾：每隻機器人的條件都故意弄得不一樣，學到的動作才比較能搬到實機。' },
+  { value: 'other', label: '其他', english: 'Others', plain: '指令、什麼時候結束回合、難度怎麼增加，以及學習的設定。' },
 ] as const;
 export type Layer = (typeof LAYERS)[number]['value'];
 
@@ -84,13 +85,15 @@ export function LogicPanel(props: Props) {
         fullWidth
         size="xs"
         aria-label="訓練邏輯的哪一部分"
-        data={LAYERS.map(({ value, label, english }) => ({
+        data={LAYERS.map(({ value, label, english, plain }) => ({
           value,
           label: (
-            <span className="run-layer">
-              {label}
-              <small>{english}</small>
-            </span>
+            <Plain text={plain}>
+              <span className="run-layer">
+                {label}
+                <small>{english}</small>
+              </span>
+            </Plain>
           ),
         }))}
         value={layer}
@@ -174,33 +177,35 @@ function Row(props: Props & { term: Term | Reward; changed?: boolean }) {
   const measured = props.recipe.rewards.some((r) => r.contribution !== null);
   const values = scores?.terms.get(term.name);
   return (
-    <button
-      type="button"
-      className="run-row run-term"
-      data-kind={reward?.kind}
-      data-marked={marked === term.name}
-      onClick={() => onPick(term.name)}
-      onPointerEnter={() => onHover(term.name)}
-    >
-      <span>
-        {termTitle(term.name)}
-        {props.changed && ' *'}
-      </span>
-      {reward &&
-        (values && playback ? (
-          <>
-            <Bar values={values} largest={scores!.largest} playback={playback} />
-            <Value values={values} playback={playback} />
-          </>
-        ) : (
-          <>
-            <span />
-            <span className="tabular nowrap">
-              {plain(measured ? reward.contribution : points(reward, 'weight'))}
-            </span>
-          </>
-        ))}
-    </button>
+    <PlainTerm term={term} position="right">
+      <button
+        type="button"
+        className="run-row run-term"
+        data-kind={reward?.kind}
+        data-marked={marked === term.name}
+        onClick={() => onPick(term.name)}
+        onPointerEnter={() => onHover(term.name)}
+      >
+        <span>
+          {termTitle(term.name)}
+          {props.changed && ' *'}
+        </span>
+        {reward &&
+          (values && playback ? (
+            <>
+              <Bar values={values} largest={scores!.largest} playback={playback} />
+              <Value values={values} playback={playback} />
+            </>
+          ) : (
+            <>
+              <span />
+              <span className="tabular nowrap">
+                {plain(measured ? reward.contribution : points(reward, 'weight'))}
+              </span>
+            </>
+          ))}
+      </button>
+    </PlainTerm>
   );
 }
 
@@ -234,9 +239,7 @@ function RewardPage(props: Props & { term: Reward }) {
         <Text size="lg" fw={700}>
           {termTitle(term.name)}
         </Text>
-        <Text size="xs" c="dimmed">
-          {term.name}
-        </Text>
+        <TermNames name={term.name} />
       </div>
       <Group gap="xl">
         {values && playback && (

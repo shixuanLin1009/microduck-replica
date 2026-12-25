@@ -11,6 +11,7 @@ import { type Playback, useFrame, usePlaying, useSpeed } from '../../lib/playbac
 import type { Reading, Stage } from '../../lib/stage';
 import { type Reward, type Term, termTitle } from '../../lib/terms';
 import { testTitle } from '../../lib/tests';
+import { PlainTerm } from '../Plain';
 import { Value } from './LogicPanel';
 import type { Recording } from './RunWorkspace';
 
@@ -151,20 +152,21 @@ export function DuckView(props: Props) {
         {pinned.map((t, i) => {
           const values = props.scores?.terms.get(t.name);
           return (
-            <button
-              key={t.name}
-              type="button"
-              tabIndex={-1} // the same terms are buttons in the panel
-              data-kind={'kind' in t ? t.kind : undefined}
-              onClick={() => props.onPick(t.name)}
-              onPointerEnter={() => props.onHover(t.name)}
-              onPointerLeave={() => props.onHover(null)}
-            >
-              <span style={{ animationDelay: `${i * 25}ms` }}>
-                <span>{termTitle(t.name)}</span>
-                {values && playback && <Value values={values} playback={playback} />}
-              </span>
-            </button>
+            <PlainTerm key={t.name} term={t}>
+              <button
+                type="button"
+                tabIndex={-1} // the same terms are buttons in the panel
+                data-kind={'kind' in t ? t.kind : undefined}
+                onClick={() => props.onPick(t.name)}
+                onPointerEnter={() => props.onHover(t.name)}
+                onPointerLeave={() => props.onHover(null)}
+              >
+                <span style={{ animationDelay: `${i * 25}ms` }}>
+                  <span>{termTitle(t.name)}</span>
+                  {values && playback && <Value values={values} playback={playback} />}
+                </span>
+              </button>
+            </PlainTerm>
           );
         })}
       </div>

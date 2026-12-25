@@ -163,6 +163,10 @@ try {
   await shot('logic-robot');
   await page.keyboard.press('Escape');
   await page.getByText('當下總獎勵').waitFor();
+  await page.locator('.run-term', { hasText: '線速度追蹤' }).hover();
+  await page.getByRole('tooltip').getByText('跟上前後左右速度').waitFor();
+  await page.getByRole('tooltip').getByText('Linear velocity tracking · track_lin_vel').waitFor();
+  await shot('plain');
   await page.getByText('Observation', { exact: true }).click();
   await page.locator('.run-pins button', { hasText: '關節位置' }).waitFor();
 

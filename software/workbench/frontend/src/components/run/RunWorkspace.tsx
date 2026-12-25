@@ -1,5 +1,5 @@
 import { ActionIcon, Button, Group, Loader, Select, Text, Tooltip } from '@mantine/core';
-import { type HotkeyItem, useHotkeys, useMediaQuery } from '@mantine/hooks';
+import { type HotkeyItem, useHotkeys, useMediaQuery, useWindowEvent } from '@mantine/hooks';
 import {
   IconAdjustments,
   IconChartLine,
@@ -146,9 +146,16 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
   };
   useHotkeys([
     ...TABS.map(({ id }, i): HotkeyItem => [String(i + 1), () => showTab(id)]),
-    ['Escape', () => setPicked(null)],
     ['Space', onSpace, { preventDefault: false }],
   ]);
+  // Not a hotkey: a tooltip that is open on the focused button keeps Escape to itself.
+  useWindowEvent(
+    'keydown',
+    (event) => {
+      if (event.key === 'Escape' && !(event.target as Element).closest('input, textarea, select')) setPicked(null);
+    },
+    { capture: true },
+  );
 
   const pickCheckpoint = (iteration: number) => {
     if (checkpoints.length === 0) return;

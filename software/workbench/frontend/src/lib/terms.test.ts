@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { formatValue, points, type Reward, rewardGroups, termMeaning, termTitle } from './terms';
+import { formatValue, points, type Reward, rewardGroups, termEnglish, termMeaning, termTitle } from './terms';
 
 const term = (changes: Partial<Reward>): Reward => ({
   name: 'x',
@@ -44,6 +44,9 @@ test('unknown terms are explained by their own description', () => {
   const code = { file: '', path: '', line: 1, own: true, text: 'def f():\n  """Keep the\n  beak shut.\n\n  More."""' };
   expect(termMeaning({ name: 'beak', code })).toBe('Keep the beak shut.');
   expect(termTitle('beak')).toBe('beak');
+  expect(termEnglish('beak')).toBeUndefined();
+  expect(termEnglish('track_linear_velocity')).toBe('Linear velocity tracking');
+  expect(termMeaning({ name: 'track_linear_velocity', code })).toMatch(/^跟上前後左右速度。/);
   expect(termTitle('track_linear_velocity')).toBe('線速度追蹤');
 });
 
