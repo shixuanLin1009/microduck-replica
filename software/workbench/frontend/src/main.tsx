@@ -13,6 +13,7 @@ import { useViewer } from './api/client';
 import { Loaded } from './components/common';
 import { Layout } from './components/Layout';
 import { ComparePage } from './pages/ComparePage';
+import { EnvironmentPage } from './pages/EnvironmentPage';
 import { HomePage } from './pages/HomePage';
 import { JobPage } from './pages/JobPage';
 import { LogicPage } from './pages/LogicPage';
@@ -60,6 +61,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="runs/:runId" element={<RunPage />} />
               <Route path="compare" element={<ComparePage />} />
               <Route path="logic" element={<LogicPage />} />
+              <Route path="environment" element={<EnvironmentPage />} />
               <Route path="viewer" element={<OpenView />} />
               <Route
                 path="parts"

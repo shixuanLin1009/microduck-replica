@@ -9,6 +9,7 @@ import math
 import re
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from threading import Lock
 from typing import Any, Literal
@@ -20,7 +21,15 @@ from .engines import EngineId, SettingsError, build_dump_command, engine_config,
 from .launcher import ANSI, job_environment
 from .runs import RunLibrary, read_yaml
 from .snapshots import SnapshotStore, read_texts
-from .sources import CodeFile, CodeIndex, CodeRef, SettingRef, live_files
+from .sources import (
+    MAX_FILE_BYTES,
+    CodeFile,
+    CodeIndex,
+    CodeRef,
+    SettingRef,
+    TaskCode,
+    live_files,
+)
 
 log = logging.getLogger(__name__)
 
@@ -122,15 +131,15 @@ class Comparison(BaseModel):
     missing: list[str]
 
 
-def _simplify(value: Any) -> JsonValue:
+def simplify(value: Any) -> JsonValue:
     """Leave out what says nothing: empty selections and names of Python objects."""
     if isinstance(value, dict):
-        kept = {str(k): _simplify(v) for k, v in value.items()}
+        kept = {str(k): simplify(v) for k, v in value.items()}
         return {k: v for k, v in kept.items() if v is not None and v != [] and v != {}}
     if isinstance(value, (list, tuple)):
         if len(value) == 3 and all(item is None for item in value):
             return None  # slice(None)
-        return [_simplify(item) for item in value]
+        return [simplify(item) for item in value]
     if isinstance(value, float) and not math.isfinite(value):
         return str(value)
     if value is None or isinstance(value, (bool, int, float, str)):
@@ -159,7 +168,7 @@ _HOUSEKEEPING = {
 
 def _params(term: dict) -> dict[str, JsonValue]:
     own = {k: v for k, v in term.items() if k not in _HOUSEKEEPING and "visualizer" not in k}
-    return _simplify(own | (term.get("params") or {}))
+    return simplify(own | (term.get("params") or {}))
 
 
 def _stages(term: dict, steps: int | None) -> tuple[str | None, list[Stage]]:
@@ -175,7 +184,7 @@ def _stages(term: dict, steps: int | None) -> tuple[str | None, list[Stage]]:
                 and len(stage) == 2
                 and (step := _step(stage[0])) is not None
             ):
-                found.append(Stage(iteration=step / steps, value=_simplify(stage[1])))
+                found.append(Stage(iteration=step / steps, value=simplify(stage[1])))
         return address, found
     if "weight_stages" in params:  # mjlab
         address = f"rewards.{params.get('reward_name')}.weight"
@@ -186,7 +195,7 @@ def _stages(term: dict, steps: int | None) -> tuple[str | None, list[Stage]]:
                 if isinstance(stage, dict) and isinstance(stage.get("step"), (int, float)):
                     rest = {k: v for k, v in stage.items() if k != "step"}
                     value = next(iter(rest.values())) if len(rest) == 1 else rest
-                    found.append(Stage(iteration=stage["step"] / steps, value=_simplify(value)))
+                    found.append(Stage(iteration=stage["step"] / steps, value=simplify(value)))
             return address, found
     return address, []
 
@@ -227,7 +236,7 @@ def flatten(value: Any, name: str) -> dict[str, JsonValue]:
         for key, item in value.items():
             result |= flatten(item, f"{name}.{key}")
         return result
-    return {name: _simplify(value)}
+    return {name: simplify(value)}
 
 
 def guess_task(tasks: list[str], experiment: str, env: dict) -> str | None:
@@ -238,6 +247,26 @@ def guess_task(tasks: list[str], experiment: str, env: dict) -> str | None:
     ground = "flat" if kind == "plane" else "rough"
     fitting = [t for t in tasks if all(word in t.lower() for word in [*words, ground])]
     return fitting[0] if len(fitting) == 1 else None
+
+
+SettingsCode = tuple[dict, TaskCode, Callable[[str], str | None]]
+
+
+def _reader(files: list[CodeFile], texts: dict[str, str]) -> Callable[[str], str | None]:
+    """Reads a parameter file as it was saved with the run, or else as it is on disk now."""
+
+    def read(path: str) -> str | None:
+        for file in files:
+            if str(file.path) == path and file.name in texts:
+                return texts[file.name]
+        try:
+            if path.endswith(".json") and Path(path).stat().st_size <= MAX_FILE_BYTES:
+                return Path(path).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            pass
+        return None
+
+    return read
 
 
 class Recipes:
@@ -327,6 +356,21 @@ class Recipes:
                 "run_name": folder.name,
             }
         )
+
+    # For the page that lists the simulated world: its settings, the code that sets them, and a way
+    # to read a file that the settings name.
+    def code_now(self, engine: EngineId, task: str) -> SettingsCode:
+        files, texts = self._live(engine)
+        env = read_yaml(self._current_params(engine, task, texts) / "env.yaml")
+        code = self._index(self._key(texts), files, texts).task(task)
+        return env, code, _reader(files, texts)
+
+    def code_of_run(self, run_id: str, task: str | None) -> SettingsCode:
+        saved = self._snapshots.files(run_id)
+        files, texts = saved or self._live(run_id.split("~")[0])
+        env = read_yaml(self._runs.path(run_id) / "params" / "env.yaml")
+        code = self._index(run_id if saved else self._key(texts), files, texts).task(task or "")
+        return env, code, _reader(files, texts)
 
     def _guess(self, run_id: str) -> str | None:
         folder = self._runs.path(run_id)
@@ -425,7 +469,7 @@ class Recipes:
                 steps_per_iteration=steps,
                 environments=environments if isinstance(environments, int) else None,
             ),
-            agent=_simplify(agent),
+            agent=simplify(agent),
         )
 
     @staticmethod

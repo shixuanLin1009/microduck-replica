@@ -1,6 +1,6 @@
 import { AppShell, Badge, Burger, Button, Group, NavLink, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconApps, IconChartLine, IconCube, IconHome, IconListDetails, IconPlus } from '@tabler/icons-react';
+import { IconApps, IconChartLine, IconCube, IconHome, IconListDetails, IconPlus, IconWorldCog } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link, Outlet, useLocation, useMatch } from 'react-router';
 
@@ -10,6 +10,7 @@ const PAGES = [
   { to: '/home', label: '總覽', icon: IconHome },
   { to: '/runs', label: '訓練紀錄', icon: IconChartLine },
   { to: '/logic', label: '訓練邏輯', icon: IconListDetails },
+  { to: '/environment', label: '模擬環境', icon: IconWorldCog },
   { to: '/parts', label: '列印零件', icon: IconCube },
 ];
 

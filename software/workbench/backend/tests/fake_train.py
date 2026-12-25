@@ -22,6 +22,29 @@ decimation: 4
 episode_length_s: 20.0
 sim:
   dt: 0.005
+  physics:
+    class_type: some.module:Manager
+    solver_cfg:
+      iterations: 100
+      ccd_iterations: 35
+scene:
+  terrain:
+    terrain_type: plane
+  robot:
+    actuators:
+      servos:
+        armature: 0.002
+        motor:
+          kt: 0.6
+          resistance: 3.0
+          max_pwm: 0.97
+        kp_fw: 5.0
+        vin_range: !!python/tuple
+        - 6.4
+        - 8.4
+        vin_min: 5.0
+        min_delay: 3
+        max_delay: 6
 rewards:
   track_lin_vel:
     func: microduck_hd1910_isaaclab.rewards:track_lin_vel
@@ -56,6 +79,10 @@ observations:
     joint_pos:
       func: isaaclab.envs.mdp.observations:joint_pos_rel
       params: {}
+      noise:
+        operation: add
+        n_min: -0.01
+        n_max: 0.01
 events:
   push_robot:
     func: isaaclab.envs.mdp.events:push_by_setting_velocity
@@ -63,8 +90,37 @@ events:
     interval_range_s: !!python/tuple
     - 3.0
     - 6.0
-    params: {}
+    params:
+      velocity_range:
+        x: !!python/tuple
+        - -0.3
+        - 0.3
+  randomize_com:
+    func: isaaclab.envs.mdp.events:randomize_rigid_body_com
+    mode: reset
+    params:
+      com_range:
+        x: !!python/tuple
+        - -0.003
+        - 0.003
+  no_bodies:
+    func: isaaclab.envs.mdp.events:randomize_rigid_body_com
+    mode: startup
+    params:
+      asset_cfg:
+        body_names: !!python/tuple []
+      com_range: 0.02
 curriculum:
+  com_range:
+    params:
+      address: events.randomize_com.params.com_range
+      modify_params:
+        stages:
+        - !!python/tuple
+          - 12000
+          - x: !!python/tuple
+            - -0.01
+            - 0.01
   action_rate_weight:
     params:
       address: rewards.action_rate_l2.weight

@@ -24,6 +24,7 @@ from .engines import (
     engine_problem,
 )
 from .engines import engine_config as get_engine_config
+from .environment import Environment, Environments
 from .jobs import JobQueue, JobView, LogChunk
 from .launcher import make_launcher
 from .models import ModelDetail, ModelError, ModelFile, ModelLibrary
@@ -68,6 +69,7 @@ def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
     scorer = Scorer(config, runs, launcher)
     snapshots = SnapshotStore(config, runs)
     recipes = Recipes(config, runs, snapshots)
+    environments = Environments(recipes)
     jobs = JobQueue(config, runs, launcher, viewer, scorer, snapshots)
     models = ModelLibrary(config)
     robot = RobotModel(config.robot.model)
@@ -184,6 +186,16 @@ def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
     @app.get("/api/runs/{run_id}/recipe")
     def run_recipe(run_id: str) -> Recipe:
         return recipes.of_run(run_id, task_of(run_id))
+
+    @app.get("/api/environment")
+    def current_environment(engine: EngineId, task: str) -> Environment:
+        """The simulated world that the code on disk now gives. Slow after a change to the code."""
+        return environments.current(engine, task)
+
+    @app.get("/api/runs/{run_id}/environment")
+    def run_environment(run_id: str) -> Environment:
+        """The simulated world that a run was trained in."""
+        return environments.of_run(run_id, task_of(run_id))
 
     @app.get("/api/runs/{run_id}/code")
     def run_code(run_id: str) -> SnapshotView:

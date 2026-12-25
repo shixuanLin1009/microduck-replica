@@ -32,8 +32,10 @@ export function MetricChart(props: {
   /** Where to draw an upright line, and what to do when another place is clicked. */
   marker?: number;
   onPick?: (step: number) => void;
+  /** What the horizontal axis is, when it is not the iteration. */
+  axis?: { name: string; value: (x: number) => string };
 }) {
-  const { title, lines, height = 220, marker, onPick } = props;
+  const { title, lines, height = 220, marker, onPick, axis } = props;
   const scheme = useComputedColorScheme('light');
   const element = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts>(null);
@@ -71,6 +73,9 @@ export function MetricChart(props: {
           type: 'value',
           min: 'dataMin',
           max: 'dataMax',
+          name: axis?.name,
+          nameLocation: 'middle',
+          nameTextStyle: { color: text },
           axisLabel: { color: text, hideOverlap: true, showMinLabel: false, showMaxLabel: false },
           axisLine: { lineStyle: { color: grid } },
           axisTick: { show: false },
@@ -93,7 +98,9 @@ export function MetricChart(props: {
           textStyle: { color: dark ? '#efefef' : '#191919', fontSize: 12 },
           formatter: (items: { axisValue: number; marker: string; seriesName: string; data: [number, number | null] }[]) =>
             [
-              `第 ${Math.round(items[0]!.axisValue).toLocaleString('en-US')} 輪`,
+              axis
+                ? axis.value(items[0]!.axisValue)
+                : `第 ${Math.round(items[0]!.axisValue).toLocaleString('en-US')} 輪`,
               ...items.map((i) => `${i.marker}${escape(i.seriesName)}　<b>${formatNumber(i.data[1])}</b>`),
             ].join('<br>'),
         },
@@ -118,7 +125,7 @@ export function MetricChart(props: {
       },
       { replaceMerge: ['series'] },
     );
-  }, [lines, scheme, marker]);
+  }, [lines, scheme, marker, axis]);
 
   return <div ref={element} role="img" aria-label={`${title} 曲線`} style={{ height, cursor: onPick && 'pointer' }} />;
 }

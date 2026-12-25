@@ -60,6 +60,15 @@ export function Loaded<T>(props: {
   );
 }
 
+export function ReadingCode() {
+  return (
+    <Group gap="xs">
+      <Loader size="xs" />
+      <Text size="sm">正在讀取目前的程式碼。改過程式後第一次讀取約需 10 到 30 秒。</Text>
+    </Group>
+  );
+}
+
 export function StopButton({ job }: { job: Job }) {
   const [opened, { open, close }] = useDisclosure();
   const stop = useStopJob();

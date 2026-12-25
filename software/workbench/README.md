@@ -7,6 +7,7 @@ A web page for training and 3D work on your own PC. It never talks to a robot or
 - **Steer:** **即時操控** opens the simulation of a checkpoint, and a training shows its newest one. For Isaac Lab runs you can tell the robot where to walk, push it and throw balls at it.
 - **Test:** every finished training is tested: does it follow walking commands, and does it stay up when pushed. Click a test to play what happened.
 - **Understand:** the 訓練邏輯 page lists every reward and penalty of the running training or of the code on disk, with its real share of the score, its function, and the file and line where you change it.
+- **Simulated world:** the 模擬環境 page lists every parameter of the simulation (motor, friction, voltage, delays, sensor noise, mass, contact, terrain, pushes, physics solver), what each one means, and the file and line where you change it. It also compares the torque of the known motor fits with the data sheet.
 - **Look back:** the code and settings of every training are saved when it starts, and two trainings can be compared.
 - **Printed parts:** turn, measure and download the parts in your 3MF and STL files. The files are never changed.
 
@@ -69,6 +70,14 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
 - A training started here is saved just before it starts. One started in a terminal is saved within seconds of its folder appearing, if the workbench is running; the page lists files that changed in between. Runs older than this feature have settings but no code.
 - Snapshots are never deleted automatically.
 
+## The simulated world
+
+- The 模擬環境 page only shows values; you change them in the code, and the next training uses them. It reads the code on disk or the settings of one run, the same way as the 訓練邏輯 page.
+- The motor's numbers are at the output shaft, so the 1:320 gearbox is already in them. Do not add it again.
+- The torque lines are calculated from each motor fit at the chosen voltage and its duty limit, before friction. The data sheet gives only stall torque and no-load speed at 7.4 V, so its line is a straight one between the two.
+- A place in the code is shown only when the code there gives exactly the value on the page. Values that come from the engine's own defaults have no place.
+- Settings that this page does not know by name are listed under 其他底層設定 by their address in the settings file. Settings about display, files and logging are left out.
+
 ## The test
 
 The same program, `backend/src/workbench/in_engine/robot_test.py`, runs in Isaac Lab and in mjlab. 320 simulated robots run at the same time for 8 seconds, 16 per test: eight walking commands, and twelve pushes (1, 2 and 3 N for 0.2 seconds, from four sides) while walking forward at 0.2 m/s. The speed error compares each robot's mean velocity after the first second with its command. Results and recordings (about 3 MB per checkpoint) are kept in the workbench's state folder. Testing a checkpoint again gives slightly different falls, so do not read much into a difference of one or two robots. The results describe the simulation, not the real robot.
@@ -126,6 +135,7 @@ For page development, run `./start.sh` and, in a second terminal, `npm run dev` 
 | Recorded body positions compared with the joints of the robot model, both engines | Agree within 0.2 mm |
 | Pushes and balls started from the page | Commands accepted; how they look on the page **not confirmed** |
 | Rewards, penalties and their places for the three real tasks, with the uncommitted reward edits (Isaac Lab and mjlab settings read without a GPU) | Works; every weight equals the one in the code it points to |
+| Simulation parameters of the real tasks, Isaac Lab flat (Feetech fit) and mjlab rough (Luwu fit), settings read in a cloud container without a GPU | Works; the values and places were checked by reading, not against a motor on a test bench |
 | Rewards and real shares of a 20,000-iteration run, and of a run whose reward function was deleted since | Works; the missing function is reported |
 | Saving the code of both engines on the PC | Works; 0.05 s each, copies identical to the files |
 | Saving a training that was started in a terminal | Tested with made-up runs only |
