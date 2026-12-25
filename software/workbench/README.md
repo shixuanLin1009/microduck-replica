@@ -3,9 +3,10 @@
 A web page for training and 3D work on your own PC. It never talks to a robot or drives motors.
 
 - **Train:** start, queue and stop Isaac Lab and mjlab runs, watch curves and logs, compare runs, and continue from a checkpoint. Runs started from a terminal are listed too.
-- **Watch and steer:** see the simulated robot walk while it trains, or open any checkpoint. For Isaac Lab runs you can tell it where to walk, push it and throw balls at it.
-- **Test:** every finished Isaac Lab training is tested: does it follow walking commands, and does it stay up when pushed. The results are on the run's page.
-- **Understand:** the 訓練邏輯 page lists every reward and penalty of the running training, of the code on disk or of an earlier run, with its real share of the score, its function, and the file and line where you change it.
+- **See a run:** click a run to see its robot walk in 3D, with tests, curves, training logic, code and settings beside it. Rewards and penalties are pinned to the part of the robot they measure, with the score of each moment.
+- **Steer:** **即時操控** opens the simulation of a checkpoint, and a training shows its newest one. For Isaac Lab runs you can tell the robot where to walk, push it and throw balls at it.
+- **Test:** every finished training is tested: does it follow walking commands, and does it stay up when pushed. Click a test to play what happened.
+- **Understand:** the 訓練邏輯 page lists every reward and penalty of the running training or of the code on disk, with its real share of the score, its function, and the file and line where you change it.
 - **Look back:** the code and settings of every training are saved when it starts, and two trainings can be compared.
 - **Printed parts:** turn, measure and download the parts in your 3MF and STL files. The files are never changed.
 
@@ -33,7 +34,17 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
 - Stopping a job keeps the checkpoints already saved. Progress since the last one is lost.
 - Only reward weights you change are sent. Weights that a curriculum changes during training cannot be edited here.
 
-## The 3D view
+## The page of a run
+
+- The robot plays a recording from the test, so nothing has to be simulated to watch it. A checkpoint that was never tested, or was tested before recording was added, needs **錄下動作** once. On an RTX 5090 that took 16 s in Isaac Lab and 25 s in mjlab.
+- Each test records one of its 16 robots: the first that fell, or else the one furthest from its command. A recording ends when the body tilts by 70°, so you see it start to fall, not lie on the floor.
+- The score of a moment is what the reward function **on disk at the time of the test** returned, times the run's weight at the end of its training. For an old run whose functions have changed since, it is not the score of that time. Terms that no longer exist have no score.
+- Click a term, its label or a part of the robot to see what it measures. Arrows compare the command (blue) with what the robot did (orange). How high a foot is comes from the shape of its sole; below 4 mm it counts as on the ground.
+- Click in a curve to go to the checkpoint nearest to that iteration.
+- Keys: `1` to `5` for the panels, space to play or pause, `Esc` to go back to all terms.
+- The parts of the robot come from `[robot] model` in `workbench.toml`, by default the MuJoCo model in `software/training`. Its body names must match those in the recordings.
+
+## The live simulation
 
 - Isaac Lab runs use `backend/src/workbench/isaac/arena.py`, which runs inside Isaac Lab's own environment with one robot. mjlab runs use mjlab's `play` program, which has its own controls in the picture and no pushes or balls.
 - During a training the view shows the newest checkpoint and moves on when a newer one is saved. It is a second, small simulation, so it costs some GPU time; switch it off in the training form if you need all of it. If you close the view, it stays closed for that training.
@@ -60,7 +71,7 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
 
 ## The test
 
-320 simulated robots run at the same time for 8 seconds, 16 per test: eight walking commands, and twelve pushes (1, 2 and 3 N for 0.2 seconds, from four sides) while walking forward at 0.2 m/s. The speed error compares each robot's mean velocity after the first second with its command. Results are kept in the workbench's state folder. They describe the simulation, not the real robot.
+The same program, `backend/src/workbench/in_engine/robot_test.py`, runs in Isaac Lab and in mjlab. 320 simulated robots run at the same time for 8 seconds, 16 per test: eight walking commands, and twelve pushes (1, 2 and 3 N for 0.2 seconds, from four sides) while walking forward at 0.2 m/s. The speed error compares each robot's mean velocity after the first second with its command. Results and recordings (about 3 MB per checkpoint) are kept in the workbench's state folder. Testing a checkpoint again gives slightly different falls, so do not read much into a difference of one or two robots. The results describe the simulation, not the real robot.
 
 ## Open it from another computer
 
@@ -101,7 +112,7 @@ CHROMIUM=/path/to/chromium npm run e2e     # the whole app in a browser, with a 
 
 For page development, run `./start.sh` and, in a second terminal, `npm run dev` in `frontend/`.
 
-## What has been verified (2026-12-24)
+## What has been verified (2026-12-25)
 
 | Check | Result |
 | --- | --- |
@@ -119,6 +130,8 @@ For page development, run `./start.sh` and, in a second terminal, `npm run dev` 
 | A 1024-environment training: the 3D view opened, moved on to new checkpoints, and the test ran afterwards | Works |
 | Test of the first, an early and the last checkpoint of one run | 83%, 0% and 0% falls while walking; turn error 0.26, 0.27 and 0.05 rad/s |
 | Over Tailscale: the page answers only on `127.0.0.1` and the Tailscale IP; start page, 3D view, walking and test results open | Works, a second computer also opened the 3D view |
+| Tests with recording in Isaac Lab and mjlab on the RTX 5090, one real checkpoint each | Works; the Isaac Lab numbers are close to those of the same checkpoint before (3 of 12 pushes differ by one robot) |
+| Recorded body positions compared with the joints of the robot model, both engines | Agree within 0.2 mm |
 | Pushes and balls started from the page | Commands accepted; how they look on the page **not confirmed** |
 | Rewards, penalties and their places for the three real tasks, with the uncommitted reward edits (Isaac Lab and mjlab settings read without a GPU) | Works; every weight equals the one in the code it points to |
 | Rewards and real shares of a 20,000-iteration run, and of a run whose reward function was deleted since | Works; the missing function is reported |

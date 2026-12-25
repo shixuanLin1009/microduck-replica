@@ -1,0 +1,431 @@
+import { ActionIcon, Button, Group, Loader, Select, Text, Tooltip } from '@mantine/core';
+import { type HotkeyItem, useHotkeys, useMediaQuery } from '@mantine/hooks';
+import {
+  IconAdjustments,
+  IconChartLine,
+  IconClipboardCheck,
+  IconCode,
+  IconDeviceGamepad2,
+  IconListDetails,
+} from '@tabler/icons-react';
+import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router';
+
+import {
+  isActive,
+  type Schemas,
+  type Score,
+  useAddScore,
+  useCloseViewer,
+  useEngines,
+  useJobs,
+  useMotion,
+  useOpenViewer,
+  useRunRecipe,
+  useRuns,
+  useScores,
+  useViewer,
+} from '../../api/client';
+import { scoreMotion } from '../../lib/motion';
+import { Playback } from '../../lib/playback';
+import { sortTests } from '../../lib/tests';
+import { formatTime } from '../../lib/time';
+import { Loaded, showError } from '../common';
+import { RunCharts } from '../RunCharts';
+import { SavedCode } from '../SavedCode';
+import { DuckView } from './DuckView';
+import { LiveView } from './LiveView';
+import { type Layer, LogicPanel, layerTerms } from './LogicPanel';
+import { ScoreList } from './ScoreList';
+import { SettingsPanel } from './SettingsPanel';
+
+const TABS = [
+  { id: 'score', label: '評估', icon: IconClipboardCheck, width: 400 },
+  { id: 'charts', label: '曲線', icon: IconChartLine, width: 440 },
+  { id: 'logic', label: '訓練邏輯', icon: IconListDetails, width: 400 },
+  { id: 'code', label: '程式碼', icon: IconCode, width: 560 },
+  { id: 'settings', label: '設定', icon: IconAdjustments, width: 440 },
+] as const;
+type TabId = (typeof TABS)[number]['id'];
+const RAIL = 92;
+
+/** What the page needs to know about recording a checkpoint. */
+export interface Recording {
+  score: Score | undefined;
+  busy: boolean;
+  /** Undefined while it is not clear which task the run belongs to. */
+  start: (() => void) | undefined;
+  starting: boolean;
+  tasks: string[];
+  task: string | null;
+  /** Only for a run that does not say which task it is. */
+  setTask: ((task: string | null) => void) | undefined;
+}
+
+/** One training: the robot walking, with its data beside it. */
+export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
+  const { summary, checkpoints } = detail;
+  const [search, setSearch] = useSearchParams();
+  const set = (values: Record<string, string | null>) =>
+    setSearch(
+      (old) => {
+        for (const [key, value] of Object.entries(values)) {
+          if (value === null) old.delete(key);
+          else old.set(key, value);
+        }
+        return old;
+      },
+      { replace: true },
+    );
+  const phone = useMediaQuery('(max-width: 51.25em)', undefined, { getInitialValueInEffect: false });
+
+  const { data: jobs } = useJobs();
+  const job = jobs?.find((j) => j.run_id === summary.id);
+  const training = job !== undefined && isActive(job);
+  const recipe = useRunRecipe(summary.id, training);
+  const scores = useScores();
+  const own = (scores.data ?? []).filter((s) => s.settings.checkpoint.run_id === summary.id);
+
+  const wanted = search.get('checkpoint');
+  const recorded = checkpoints.find((c) =>
+    own.some((s) => s.settings.checkpoint.file === c.file && s.motions.length > 0),
+  );
+  const checkpoint =
+    checkpoints.find((c) => c.file === wanted) ?? recorded ?? checkpoints[0] ?? null;
+  const recording = useRecording(summary, checkpoint?.file ?? null, own);
+
+  const tests = sortTests(recording.score?.motions ?? []);
+  const wantedTest = search.get('test') ?? 'forward_fast';
+  const test = tests.includes(wantedTest) ? wantedTest : (tests[0] ?? null);
+  const motion = useMotion(summary.id, checkpoint?.file ?? null, test).data ?? null;
+  const playback = useMemo(() => motion && new Playback(motion.poses.length, motion.fps), [motion]);
+  const points = useMemo(
+    () => (motion && recipe.data ? scoreMotion(motion, recipe.data) : null),
+    [motion, recipe.data],
+  );
+
+  const tab = TABS.find((t) => t.id === search.get('tab')) ?? TABS.find((t) => t.id === (training ? 'charts' : 'logic'))!;
+  const [shut, setShut] = useState(false);
+  const [layer, setLayer] = useState<Layer>('rewards');
+  const [picked, setPicked] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const showTab = (id: TabId) => {
+    if (id === tab.id && !phone) return setShut(!shut);
+    setShut(false);
+    setPicked(null);
+    setHovered(null);
+    set({ tab: id });
+  };
+  const pick = (id: string | null) => {
+    setHovered(null);
+    setPicked(id === picked ? null : id);
+  };
+  const terms = recipe.data && tab.id === 'logic' ? layerTerms(recipe.data, layer) : [];
+
+  const viewer = useViewer();
+  const view = viewer.data?.settings.checkpoint.run_id === summary.id ? viewer.data : null;
+  const [wantsLive, setLive] = useState<boolean | null>(null);
+  // While it is training, the simulation that walks along with it is the best picture.
+  const live = view !== null && (wantsLive ?? (training && view.settings.follow));
+
+  const onSpace = (event: KeyboardEvent) => {
+    // On a button or a link, the space bar presses it.
+    if (live || (event.target as Element).closest('button, a')) return;
+    event.preventDefault();
+    playback?.toggle();
+  };
+  useHotkeys([
+    ...TABS.map(({ id }, i): HotkeyItem => [String(i + 1), () => showTab(id)]),
+    ['Escape', () => setPicked(null)],
+    ['Space', onSpace, { preventDefault: false }],
+  ]);
+
+  const pickCheckpoint = (iteration: number) => {
+    if (checkpoints.length === 0) return;
+    const nearest = checkpoints.reduce((best, c) =>
+      Math.abs(c.iteration - iteration) < Math.abs(best.iteration - iteration) ? c : best,
+    );
+    if (nearest.file !== checkpoint?.file) set({ checkpoint: nearest.file });
+  };
+  // Keeps the charts from redrawing when a poll returns the same tags.
+  const tagKey = detail.tags.join('\n');
+  const chartRuns = useMemo(
+    () => [{ id: summary.id, name: summary.name, tags: tagKey ? tagKey.split('\n') : [] }],
+    [summary.id, summary.name, tagKey],
+  );
+
+  const panels: Record<TabId, () => React.ReactNode> = {
+    score: () => (
+      <ScoreList recording={recording} test={test} onTest={(name) => set({ test: name })} />
+    ),
+    charts: () => (
+      <RunCharts
+        runs={chartRuns}
+        live={training}
+        marker={checkpoint?.iteration}
+        onPick={pickCheckpoint}
+      />
+    ),
+    logic: () => (
+      <Loaded query={recipe}>
+        {(data) => (
+          <LogicPanel
+            recipe={data}
+            layer={layer}
+            onLayer={(value) => {
+              setLayer(value);
+              setPicked(null);
+            }}
+            picked={picked}
+            marked={hovered ?? picked}
+            onPick={pick}
+            onHover={setHovered}
+            scores={points}
+            playback={playback}
+          />
+        )}
+      </Loaded>
+    ),
+    code: () => <SavedCode run={summary} />,
+    settings: () => <SettingsPanel detail={detail} job={job} />,
+  };
+
+  return (
+    <div className="run">
+      <HeaderBar
+        summary={summary}
+        checkpoints={checkpoints}
+        checkpoint={checkpoint}
+        scores={own}
+        onCheckpoint={(file) => set({ checkpoint: file })}
+        live={live}
+        onLive={setLive}
+        task={recording.task}
+        phone={phone ?? false}
+      />
+      {live ? (
+        <LiveView view={view} left={shut || phone ? RAIL : RAIL + tab.width} />
+      ) : (
+        <DuckView
+          insetLeft={phone ? 0 : shut ? RAIL : RAIL + tab.width}
+          motion={motion}
+          playback={playback}
+          scores={points}
+          tests={tests}
+          test={test}
+          onTest={(name) => set({ test: name })}
+          terms={terms}
+          picked={picked}
+          marked={hovered ?? picked}
+          onPick={(id) => {
+            if (id && tab.id !== 'logic') return showTab('logic');
+            if (id !== picked) pick(id);
+          }}
+          onHover={setHovered}
+          showCommand={tab.id === 'score'}
+          recording={checkpoint ? recording : null}
+        />
+      )}
+      <nav className="run-rail" aria-label="這筆訓練的資料">
+        {TABS.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            aria-current={id === tab.id}
+            aria-expanded={id === tab.id && !shut}
+            onClick={() => showTab(id)}
+          >
+            <Icon size={22} stroke={1.6} />
+            {label}
+          </button>
+        ))}
+        <i
+          className="run-rail-mark"
+          style={{ '--place': TABS.findIndex((t) => t.id === tab.id) } as React.CSSProperties}
+        />
+      </nav>
+      <section
+        className="run-panel"
+        aria-label={tab.label}
+        data-shut={shut && !phone}
+        inert={shut && !phone}
+        style={phone ? undefined : { width: tab.width }}
+      >
+        <div key={tab.id} className="run-panel-body">
+          {panels[tab.id]()}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function useRecording(
+  run: Schemas['RunSummary'],
+  file: string | null,
+  scores: Score[],
+): Recording {
+  const engines = useEngines();
+  const add = useAddScore();
+  const [chosen, setTask] = useState<string | null>(null);
+  const tasks = engines.data?.find((e) => e.id === run.engine)?.tasks ?? [];
+  // mjlab does not record the task of a run that was started in a terminal, but a test does.
+  const known = [run.task, ...scores.map((s) => s.settings.task)].find(
+    (name) => name && tasks.includes(name),
+  );
+  const task = known ?? chosen;
+  const score = scores.find((s) => s.settings.checkpoint.file === file);
+  const start = () =>
+    add.mutate(
+      { checkpoint: { run_id: run.id, file: file! }, task: task! },
+      { onError: showError('評估') },
+    );
+  return {
+    score,
+    busy: score?.status === 'queued' || score?.status === 'running',
+    start: file && task ? start : undefined,
+    starting: add.isPending,
+    tasks,
+    task,
+    setTask: known ? undefined : setTask,
+  };
+}
+
+function HeaderBar(props: {
+  summary: Schemas['RunSummary'];
+  checkpoints: Schemas['RunDetail']['checkpoints'];
+  checkpoint: Schemas['RunDetail']['checkpoints'][number] | null;
+  scores: Score[];
+  onCheckpoint: (file: string) => void;
+  live: boolean;
+  onLive: (live: boolean) => void;
+  task: string | null;
+  phone: boolean;
+}) {
+  const { summary, checkpoints, checkpoint, scores, live, onLive, task, phone } = props;
+  const slot = useOutletContext<HTMLElement | null>();
+  const navigate = useNavigate();
+  const runs = useRuns();
+  const viewer = useViewer();
+  const open = useOpenViewer();
+  const close = useCloseViewer();
+  const recorded = new Set(
+    scores.filter((s) => s.motions.length > 0).map((s) => s.settings.checkpoint.file),
+  );
+  const byId = new Map((runs.data ?? [summary]).map((run) => [run.id, run]));
+  if (!slot) return null;
+
+  const startLive = () => {
+    onLive(true);
+    const current = viewer.data;
+    const same =
+      current?.settings.checkpoint.run_id === summary.id &&
+      current.settings.checkpoint.file === checkpoint!.file;
+    if (same && current.status !== 'failed') return; // someone has it open already
+    open.mutate(
+      { checkpoint: { run_id: summary.id, file: checkpoint!.file }, task: task!, follow: false },
+      { onError: showError('即時操控') },
+    );
+  };
+  const stopLive = () => {
+    onLive(false);
+    close.mutate(undefined, { onError: showError('即時操控') });
+  };
+  const other = viewer.data && viewer.data.settings.checkpoint.run_id !== summary.id;
+  const liveHint = !checkpoint
+    ? '還沒有檢查點'
+    : !task
+      ? '請先在「評估」選擇任務'
+      : `開啟模擬，可以叫它走、推它、丟球。${other ? '會關掉目前打開的另一個模擬。' : ''}`;
+
+  return createPortal(
+    <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
+      <Select
+        aria-label="訓練紀錄"
+        searchable
+        allowDeselect={false}
+        value={summary.id}
+        data={[...byId.values()].map((run) => ({ value: run.id, label: run.name }))}
+        onChange={(id) => id && navigate(`/runs/${id}`)}
+        style={{ flex: '0 1 320px', minWidth: 90 }}
+        comboboxProps={{ width: 340, position: 'bottom-start' }}
+        maxDropdownHeight={420}
+        renderOption={({ option }) => {
+          const run = byId.get(option.value)!;
+          return (
+            <div>
+              <Text size="sm">{run.name}</Text>
+              <Text size="xs" c="dimmed">
+                {run.iteration?.toLocaleString('en-US') ?? '–'} 輪・{formatTime(run.updated_at)}
+              </Text>
+            </div>
+          );
+        }}
+      />
+      {checkpoint && (
+        <Select
+          aria-label="檢查點"
+          allowDeselect={false}
+          value={checkpoint.file}
+          data={checkpoints.map((c) => ({
+            value: c.file,
+            label: `第 ${c.iteration.toLocaleString('en-US')} 輪`,
+          }))}
+          onChange={(file) => file && props.onCheckpoint(file)}
+          style={{ flex: '0 0 auto', width: phone ? 116 : 150 }}
+          comboboxProps={{ width: 220, position: 'bottom-start' }}
+          renderOption={({ option }) => (
+            <Group justify="space-between" w="100%" wrap="nowrap">
+              <Text size="sm">{option.label}</Text>
+              {recorded.has(option.value) && (
+                <Text size="xs" c="dimmed">
+                  已錄動作
+                </Text>
+              )}
+            </Group>
+          )}
+        />
+      )}
+      <span style={{ flex: 1 }} />
+      {checkpoint && (
+        <Button
+          component={Link}
+          to={`/new?${new URLSearchParams({ run: summary.id, checkpoint: checkpoint.file })}`}
+          variant="default"
+          size="xs"
+          visibleFrom="md"
+        >
+          從這裡接續
+        </Button>
+      )}
+      {phone ? (
+        <ActionIcon
+          size="lg"
+          aria-label={live ? '結束操控' : '即時操控'}
+          color={live ? 'red' : undefined}
+          disabled={!live && (!checkpoint || !task)}
+          onClick={live ? stopLive : startLive}
+        >
+          {open.isPending ? <Loader size="xs" color="white" /> : <IconDeviceGamepad2 size={20} />}
+        </ActionIcon>
+      ) : live ? (
+        <Button size="xs" color="red" onClick={stopLive} loading={close.isPending}>
+          結束操控
+        </Button>
+      ) : (
+        <Tooltip label={liveHint} multiline maw={260}>
+          <Button
+            size="xs"
+            leftSection={<IconDeviceGamepad2 size={16} />}
+            data-disabled={!checkpoint || !task || undefined}
+            onClick={() => checkpoint && task && startLive()}
+            loading={open.isPending}
+          >
+            即時操控
+          </Button>
+        </Tooltip>
+      )}
+    </Group>,
+    slot,
+  );
+}

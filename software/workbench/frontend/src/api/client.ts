@@ -218,9 +218,27 @@ export function useAddScore() {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (body: Schemas['ScoreSettings']) => unwrap(client.POST('/api/scores', { body })),
-    onSuccess: () => queries.invalidateQueries({ queryKey: ['scores'] }),
+    onSuccess: (_, { checkpoint: { run_id, file } }) => {
+      queries.removeQueries({ queryKey: ['scores', run_id, file] }); // the old recordings
+      return queries.invalidateQueries({ queryKey: ['scores'], exact: true });
+    },
   });
 }
+
+export const useMotion = (id: string, file: string | null, test: string | null) =>
+  useQuery({
+    queryKey: ['scores', id, file, test],
+    queryFn: () =>
+      unwrap(
+        client.GET('/api/scores/{run_id}/{file}/motions/{test}', {
+          params: { path: { run_id: id, file: file!, test: test! } },
+        }),
+      ),
+    enabled: file !== null && test !== null,
+    staleTime: Infinity,
+  });
+
+export type Motion = NonNullable<ReturnType<typeof useMotion>['data']>;
 
 export const useProjects = () =>
   useQuery({

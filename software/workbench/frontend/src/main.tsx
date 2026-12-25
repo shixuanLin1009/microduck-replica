@@ -7,8 +7,10 @@ import { Notifications } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Route, Routes } from 'react-router';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 
+import { useViewer } from './api/client';
+import { Loaded } from './components/common';
 import { Layout } from './components/Layout';
 import { ComparePage } from './pages/ComparePage';
 import { HomePage } from './pages/HomePage';
@@ -18,24 +20,38 @@ import { NewJobPage } from './pages/NewJobPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { RunPage } from './pages/RunPage';
 import { RunsPage } from './pages/RunsPage';
-import { ViewerPage } from './pages/ViewerPage';
 
 // The 3D library is large, so only this page loads it.
 const PartsPage = lazy(() => import('./pages/PartsPage'));
 
 const theme = createTheme({
-  primaryColor: 'blue',
+  primaryColor: 'teal',
+  // White text on the fill, and the fill as text on white, both stay readable.
+  primaryShade: { light: 9, dark: 8 },
   defaultRadius: 'md',
-  fontFamily: 'system-ui, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif',
+  fontFamily: '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif',
+  respectReducedMotion: true,
 });
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1 } } });
+
+/** The address of the former 3D page. The open view is now part of its run. */
+function OpenView() {
+  return (
+    <Loaded query={useViewer()}>
+      {(view) => (
+        <Navigate to={view ? `/runs/${view.settings.checkpoint.run_id}` : '/runs'} replace />
+      )}
+    </Loaded>
+  );
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <MantineProvider theme={theme} defaultColorScheme="auto">
       <Notifications position="top-right" />
       <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
+        {/* As transitions, page changes would wait for a robot that is walking on the page. */}
+        <BrowserRouter useTransitions={false}>
           <Routes>
             <Route index element={<ProjectsPage />} />
             <Route element={<Layout />}>
@@ -45,7 +61,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="runs/:runId" element={<RunPage />} />
               <Route path="compare" element={<ComparePage />} />
               <Route path="logic" element={<LogicPage />} />
-              <Route path="viewer" element={<ViewerPage />} />
+              <Route path="viewer" element={<OpenView />} />
               <Route
                 path="parts"
                 element={

@@ -241,22 +241,22 @@ function JobForm(props: {
             />
           </SimpleGrid>
         </Section>
-        {isaac && (
-          <Section title="看成果">
-            <Stack>
+        <Section title="看成果">
+          <Stack>
+            {isaac && (
               <Switch
                 label="訓練時播放走路畫面"
                 description="在另一個模擬裡播放最新的檢查點，會多用一些電腦資源"
                 {...form.getInputProps('watch', { type: 'checkbox' })}
               />
-              <Switch
-                label="訓練結束後自動評估"
-                description="測試有沒有照指令走，以及被推會不會跌倒"
-                {...form.getInputProps('score', { type: 'checkbox' })}
-              />
-            </Stack>
-          </Section>
-        )}
+            )}
+            <Switch
+              label="訓練結束後自動評估"
+              description="測試有沒有照指令走，以及被推會不會跌倒，並錄下動作"
+              {...form.getInputProps('score', { type: 'checkbox' })}
+            />
+          </Stack>
+        </Section>
         <Accordion variant="contained" multiple>
           <Accordion.Item value="rewards">
             <Accordion.Control>

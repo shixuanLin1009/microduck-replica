@@ -46,15 +46,17 @@ const browser = await chromium.launch({
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 const problems = [];
+let page;
 try {
   for (let i = 0; ; i++) {
     if (await fetch(`${URL}/api/engines`).then((r) => r.ok, () => false)) break;
     assert(i < 100, 'the backend did not start');
     await new Promise((done) => setTimeout(done, 100));
   }
-  const page = await browser.newPage({
+  page = await browser.newPage({
     viewport: { width: 1280, height: 900 },
-    deviceScaleFactor: 2,
+    // WebGL without a GPU is slow, so only pictures that are kept get the full resolution.
+    deviceScaleFactor: process.env.SHOTS ? 2 : 1,
     locale: 'zh-TW',
   });
   page.setDefaultTimeout(15_000);
@@ -65,6 +67,8 @@ try {
     await page.waitForTimeout(600);
     await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) });
   };
+
+  const tab = (name) => page.locator('.run-rail').getByRole('button', { name });
 
   // A smoke test fills the reward table for the next form.
   await page.goto(`${URL}/new`);
@@ -124,8 +128,10 @@ try {
   await page.getByText('跌倒 2 次').waitFor();
   await shot('job');
 
-  await page.getByRole('link', { name: '看曲線' }).click();
-  await page.getByRole('tab', { name: '曲線' }).click();
+  // The run shows the same simulation while it is training.
+  await page.getByRole('link', { name: '看動作與曲線' }).click();
+  await page.frameLocator('iframe').getByText('--follow').waitFor();
+  await page.getByRole('button', { name: '從左面推' }).waitFor();
   await page.getByRole('img', { name: '平均總獎勵 曲線' }).waitFor();
   await page.goBack();
   await page.getByRole('button', { name: '停止' }).click();
@@ -135,8 +141,28 @@ try {
   // The stopped training was tested by itself.
   await page.goto(`${URL}/runs`);
   await page.getByRole('link', { name: /slow_airtime/ }).click();
+  await page.getByRole('button', { name: '暫停' }).waitFor();
+  await tab('評估').click();
   await page.getByText('被推後沒有跌倒').waitFor();
+  // A test plays its recording.
+  await page.getByRole('button', { name: /^從左邊推 3 N/ }).click();
+  await page.getByText(/3\.9 秒，跌倒/).waitFor();
+  assert.match(page.url(), /test=push_left_3/);
+  await page.getByRole('slider', { name: '播放位置' }).fill('60');
+  await page.getByText('2.4 / 3.9 秒，跌倒').waitFor();
+  await page.getByRole('button', { name: '播放', exact: true }).click();
   await shot('score');
+
+  // Click a part of the training logic: its explanation, and the same mark on the robot.
+  await tab('訓練邏輯').click();
+  await page.locator('.run-pins button', { hasText: '跟上前後左右速度' }).click();
+  await page.getByText('這段動作的分數變化').waitFor();
+  await page.getByText('藍是指令，橘是實際').waitFor();
+  await shot('logic-robot');
+  await page.keyboard.press('Escape');
+  await page.getByText('這一刻的總分').waitFor();
+  await page.getByText('看得到什麼').click();
+  await page.locator('.run-pins button', { hasText: '關節角度' }).waitFor();
 
   await page.goto(`${URL}/runs`);
   await page.getByText('0.04 m/s／2%').waitFor();
@@ -166,9 +192,8 @@ try {
   await page.getByText('要改的是排程').waitFor();
   await page.goto(`${URL}/runs`);
   await page.getByRole('link', { name: /slow_airtime/ }).click();
-  await page.getByRole('tab', { name: '訓練邏輯' }).click();
-  await page.getByText('實際得分').waitFor();
-  await page.getByRole('tab', { name: '程式碼' }).click();
+  await page.getByText('這一刻的總分').waitFor();
+  await tab('程式碼').click();
   await page.getByText('在訓練開始前一刻').waitFor();
   await page.getByRole('combobox', { name: '查看檔案' }).click();
   await page.getByRole('option', { name: /rewards\.py/ }).click();
@@ -180,21 +205,37 @@ try {
   // Continue from a checkpoint.
   await page.goto(`${URL}/runs`);
   await page.getByRole('link', { name: /baseline_smoke/ }).click();
-  await page.getByRole('tab', { name: /檢查點/ }).click();
-  await page.getByRole('link', { name: '從這裡接續' }).first().click();
+  await page.getByRole('link', { name: '從這裡接續' }).click();
   await page.getByText('從 model_4.pt 接續').waitFor();
 
-  // Watch a checkpoint in 3D, then close it.
+  // Record a checkpoint that has no recording yet.
   await page.goBack();
-  await page.getByRole('tab', { name: /檢查點/ }).click();
-  await page.getByRole('link', { name: '3D 操控' }).first().click();
-  await page.getByRole('button', { name: /開啟 3D|改播這個/ }).click();
+  await page.getByRole('combobox', { name: '檢查點' }).click();
+  await page.getByRole('option', { name: '第 0 輪' }).click();
+  await page.getByRole('button', { name: '錄下動作' }).click();
+  await page.getByText(/評估失敗/).waitFor(); // the stand-in cannot load this one
+  await page.getByRole('combobox', { name: '檢查點' }).click();
+  await page.getByRole('option', { name: '第 4 輪' }).click();
+  await page.getByRole('button', { name: '錄下動作' }).click();
+  await page.getByRole('button', { name: '暫停' }).waitFor();
+
+  // Steer the simulation of a checkpoint, then go back to the recording.
+  await page.getByRole('button', { name: '即時操控' }).click();
   await page.frameLocator('iframe').getByText('fake viewer').waitFor();
   await page.getByText('實際：').waitFor();
-  assert.equal(await page.getByLabel('訓練紀錄', { exact: true }).first().inputValue(), 'baseline_smoke_wb1');
-  await shot('viewer');
-  await page.getByRole('button', { name: '關閉' }).click();
+  await shot('live');
+  // The address of the former 3D page leads here.
+  await page.goto(`${URL}/viewer`);
+  await page.waitForURL(/\/runs\/.*baseline_smoke/);
+  await page.getByRole('button', { name: '即時操控' }).click();
+  await page.locator('iframe').waitFor();
+  await page.getByRole('button', { name: '結束操控' }).click();
   await page.locator('iframe').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: '暫停' }).waitFor();
+  const other = page.getByRole('combobox', { name: '訓練紀錄' });
+  await other.click();
+  await page.getByRole('option', { name: /slow_airtime/ }).click();
+  await page.waitForURL(/\/runs\/.*slow_airtime/);
 
   // Measure a part between two clicks.
   await page.goto(`${URL}/parts`);
@@ -212,7 +253,7 @@ try {
     await page.getByRole('link', { name: /mjlab_20000/ }).waitFor();
     await shot('runs');
     await page.getByRole('link', { name: /mjlab_20000/ }).click();
-    await page.getByRole('tab', { name: '曲線' }).click();
+    await tab('曲線').click();
     await page.getByRole('img', { name: '平均總獎勵 曲線' }).waitFor();
     await shot('run');
     await page.goto(`${URL}/runs`);
@@ -227,17 +268,22 @@ try {
   }
 
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ['/', '/home', '/new', '/runs', '/logic', '/jobs/2', '/viewer', '/parts']) {
+  const [{ run_id: ran }] = await fetch(`${URL}/api/jobs`).then((r) => r.json());
+  for (const path of ['/', '/home', '/new', '/runs', `/runs/${ran}`, '/logic', '/jobs/2', '/parts']) {
     await page.goto(URL + path);
     await page.waitForTimeout(800);
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     assert(overflow <= 0, `${path} is ${overflow}px too wide on a phone`);
-    if (path !== '/runs') await shot(`phone${path.replace(/\W/g, '-')}`);
+    if (path !== '/runs') await shot(`phone${path.slice(0, 9).replace(/\W/g, '-')}`);
   }
   assert.deepEqual(problems, []);
   console.log('all browser checks passed');
+} catch (error) {
+  // What was on the page when it went wrong.
+  await page?.screenshot({ path: join(process.env.SHOTS ?? tmpdir(), 'workbench-e2e-failed.png') });
+  throw error;
 } finally {
   await browser.close();
   for (const { id, status } of await fetch(`${URL}/api/jobs`).then((r) => r.json(), () => [])) {

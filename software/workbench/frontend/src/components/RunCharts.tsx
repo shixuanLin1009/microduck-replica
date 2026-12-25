@@ -26,7 +26,14 @@ export interface ChartRun {
 const lastValue = (line: Line) => line.values.findLast((value) => value !== null);
 
 /** All curves of one run, or the same curves of several runs on top of each other. */
-export function RunCharts({ runs, live = false }: { runs: ChartRun[]; live?: boolean }) {
+export function RunCharts(props: {
+  runs: ChartRun[];
+  live?: boolean;
+  /** Iteration to mark in every chart, and what to do when another one is clicked. */
+  marker?: number;
+  onPick?: (iteration: number) => void;
+}) {
+  const { runs, live = false, marker, onPick } = props;
   const scheme = useComputedColorScheme('light');
   const groups = useMemo(() => groupTags(runs.flatMap((run) => run.tags)), [runs]);
   const [chosen, setChosen] = useState('key');
@@ -104,7 +111,7 @@ export function RunCharts({ runs, live = false }: { runs: ChartRun[]; live?: boo
       )}
       <Loaded query={metrics}>
         {() => (
-          <SimpleGrid cols={{ base: 1, lg: 2 }}>
+          <SimpleGrid type="container" cols={{ base: 1, '900px': 2 }}>
             {group.tags.map((tag) => {
               const own = lines.get(tag) ?? [];
               const single = runs.length === 1 ? own[0] : undefined;
@@ -116,7 +123,12 @@ export function RunCharts({ runs, live = false }: { runs: ChartRun[]; live?: boo
                     </Text>
                     {single && <Text size="sm">{formatNumber(lastValue(single))}</Text>}
                   </Group>
-                  <MetricChart title={metricTitle(tag)} lines={own} />
+                  <MetricChart
+                    title={metricTitle(tag)}
+                    lines={own}
+                    marker={marker}
+                    onPick={onPick}
+                  />
                 </Card>
               );
             })}

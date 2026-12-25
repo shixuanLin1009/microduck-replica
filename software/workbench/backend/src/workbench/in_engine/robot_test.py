@@ -14,6 +14,7 @@ it a robot with these parts:
 """
 
 import json
+import math
 from pathlib import Path
 
 import torch
@@ -135,7 +136,11 @@ def run_tests(env, policy, robot, motions: Path) -> dict:
     for i, name in enumerate(names):
         chosen = i * ROBOTS + int(rank[i * ROBOTS :][:ROBOTS].argmax())
         end = fell_at[chosen].item() if fell[chosen] else None
-        frames = len(poses) if end is None else max(1, int((end / robot.step_dt - 1) // every))
+        frames = len(poses)
+        if end is not None:
+            # Frames of the steps before the one in which it fell: 0, every, 2 * every, ...
+            fall_step = round(end / robot.step_dt) - 1
+            frames = max(1, math.ceil(fall_step / every))
         push = None
         if i >= len(WALKS):
             side, force = PUSHES[i - len(WALKS)]
@@ -145,7 +150,7 @@ def run_tests(env, policy, robot, motions: Path) -> dict:
             "fps": 1 / (every * robot.step_dt),
             "command": commands[i],
             "push": push,
-            "fell_at": end,
+            "fell_at": None if end is None else round(end, 3),
             "bodies": robot.bodies,
             "poses": _rounded(poses[:frames, chosen].flatten(1), 4),
             "velocity": _rounded(velocities[:frames, chosen], 3),

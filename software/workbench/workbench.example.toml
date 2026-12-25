@@ -39,6 +39,10 @@ tasks = [
 project = "mjlab_microduck"
 libraries = ["mjlab.tasks.velocity", "mjlab.envs.mdp"]
 
+[robot]
+# MuJoCo description of the robot that the page of a run shows.
+model = "software/training/src/mjlab_microduck/robot/microduck/robot_walk.xml"
+
 [models]
 # Searched for .3mf and .stl files, including subfolders. Files are only read.
 folders = ["../microduck-replica-cad"]

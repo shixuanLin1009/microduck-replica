@@ -450,7 +450,12 @@ class TestedRobot(Robot):
     def __init__(self, env):
         super().__init__(env)
         self.num_envs, self.step_dt = self.env.num_envs, self.env.step_dt
-        self.bodies = list(self.asset.body_names)
+        # Isaac Lab renames a body that has the same name as its joint, such as neck_pitch_1.
+        joints = set(self.asset.joint_names)
+        self.bodies = [
+            name if (plain := re.sub(r"_\d+$", "", name)) not in joints else plain
+            for name in self.asset.body_names
+        ]
         manager = self.env.reward_manager
         self.terms = list(manager.active_terms)
         self.weights = [manager.get_term_cfg(name).weight for name in self.terms]
