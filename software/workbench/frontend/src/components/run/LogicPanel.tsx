@@ -2,6 +2,7 @@ import { Alert, Button, Group, SegmentedControl, Stack, Text } from '@mantine/co
 import { IconArrowLeft } from '@tabler/icons-react';
 
 import { type EngineId, useCurrentRecipe } from '../../api/client';
+import { jointsOf } from '../../lib/anatomy';
 import { formatNumber } from '../../lib/metrics';
 import { isComputedDifferently, type Scores, signed, weightAt } from '../../lib/motion';
 import { type Playback, useFrame } from '../../lib/playback';
@@ -50,6 +51,9 @@ interface Props {
   marked: string | null;
   onPick: (id: string | null) => void;
   onHover: (id: string | null) => void;
+  joint: string | null;
+  onJoint: (name: string) => void;
+  onJointHover: (name: string | null) => void;
   scores: Scores | null;
   playback: Playback | null;
   live: boolean;
@@ -77,7 +81,11 @@ export function LogicPanel(props: Props) {
         ) : (
           terms
             .filter((t) => t.name === term.name)
-            .map((t) => <TermCard key={`${t.group} ${t.name}`} term={t} />)
+            .map((t) => (
+              <TermCard key={`${t.group} ${t.name}`} term={t}>
+                <JointList {...props} term={t} />
+              </TermCard>
+            ))
         )}
       </Stack>
     );
@@ -121,6 +129,38 @@ export function LogicPanel(props: Props) {
       )}
       <RecipeNotes recipe={recipe} />
     </Stack>
+  );
+}
+
+/** Every joint of a term has the same number here and on the robot. */
+function JointList({ term, joint, onJoint, onJointHover }: Props & { term: Term }) {
+  const joints = jointsOf(term);
+  if (joints.length === 0) return null;
+  return (
+    <div className="run-joint-list" onPointerLeave={() => onJointHover(null)}>
+      <Heading title={`對應的關節（${joints.length}）`} />
+      <Text size="xs" c="dimmed" mb={4}>
+        編號和機器人身上的相同。指到或點選一個關節，就會標出它的位置。
+      </Text>
+      <div>
+        {joints.map(({ name, title }, i) => (
+          <button
+            key={name}
+            type="button"
+            className="run-row run-joint"
+            data-marked={joint === name}
+            onClick={() => onJoint(name)}
+            onPointerEnter={() => onJointHover(name)}
+          >
+            <b>{i + 1}</b>
+            <span>
+              {title}
+              <small>{name}</small>
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -264,6 +304,7 @@ function RewardPage(props: Props & { term: Reward }) {
       {scores && !values && term.kind !== 'off' && (
         <Alert color="yellow">目前的程式碼已經沒有這一項，所以沒有逐時刻的獎勵。</Alert>
       )}
+      <JointList {...props} term={term} />
       <RewardDetails term={term} recipe={recipe} />
     </>
   );
