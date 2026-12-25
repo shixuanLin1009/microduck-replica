@@ -8,7 +8,7 @@ import {
   IconDeviceGamepad2,
   IconListDetails,
 } from '@tabler/icons-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router';
 
@@ -123,6 +123,14 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
     setPicked(id === picked ? null : id);
   };
   const terms = recipe.data && tab.id === 'logic' ? layerTerms(recipe.data, layer) : [];
+
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!picked) return;
+    // The explanation starts at the top, also when the term was far down in the list.
+    panel.current!.scrollTop = 0;
+    if (phone) panel.current!.scrollIntoView();
+  }, [picked, phone]);
 
   const viewer = useViewer();
   const view = viewer.data?.settings.checkpoint.run_id === summary.id ? viewer.data : null;
@@ -258,6 +266,7 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
         />
       </nav>
       <section
+        ref={panel}
         className="run-panel"
         aria-label={tab.label}
         data-shut={shut && !phone}

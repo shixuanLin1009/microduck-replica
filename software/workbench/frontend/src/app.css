@@ -605,14 +605,18 @@
 
   .run-live,
   .run-live[data-controls='true'] {
-    position: relative;
+    position: sticky;
     inset: auto;
+    top: 56px;
+    z-index: 2;
+    background: var(--mantine-color-body);
     order: 1;
     height: 46dvh;
   }
 
   .run-controls {
     position: static;
+    z-index: auto;
     order: 2;
     width: auto;
     max-height: none;
@@ -620,8 +624,10 @@
     overflow: visible;
   }
 
+  /* A flex item keeps its z-index even when static, and would cover the picture. */
   .run-rail {
     position: static;
+    z-index: auto;
     display: flex;
     order: 3;
     width: auto;
@@ -638,6 +644,8 @@
 
   .run-panel {
     position: static;
+    z-index: auto;
+    scroll-margin-top: calc(56px + 46dvh + 8px);
     order: 4;
     max-width: none;
     margin: 0 8px 8px;

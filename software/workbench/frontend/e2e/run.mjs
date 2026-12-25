@@ -283,6 +283,10 @@ try {
   await page.getByText('PPO 設定').scrollIntoViewIfNeeded();
   assert(await page.evaluate(() => window.scrollY > 100), 'nothing to scroll');
   assert.equal(Math.round((await page.locator('.run-stage').boundingBox()).y), 56);
+  const onTop = await page.evaluate(
+    () => document.elementFromPoint(195, 200)?.closest('.run-stage, .run-panel, .run-rail')?.className,
+  );
+  assert.equal(onTop, 'run-stage');
   assert.deepEqual(problems, []);
   console.log('all browser checks passed');
 } catch (error) {
