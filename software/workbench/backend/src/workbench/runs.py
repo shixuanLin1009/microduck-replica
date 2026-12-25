@@ -141,6 +141,14 @@ def _settings(engine: EngineId, path: Path, _modified: float) -> tuple[list[Rewa
     return reward_terms(env), describe_world(engine, env)
 
 
+def recorded_task(run: Path) -> str | None:
+    try:
+        task = json.loads((run / "run.json").read_text(encoding="utf-8")).get("task")
+    except (OSError, ValueError):
+        return None  # mjlab does not write one
+    return task if isinstance(task, str) else None
+
+
 def _last_change(folder: Path) -> float:
     newest = folder.stat().st_mtime
     for path in folder.rglob("*"):
@@ -338,10 +346,6 @@ class RunLibrary:
         )
 
     def _facts(self, engine: EngineId, path: Path) -> dict:
-        try:
-            task = json.loads((path / "run.json").read_text(encoding="utf-8")).get("task")
-        except (OSError, ValueError):
-            task = None  # mjlab does not write one
         planned = read_yaml(path / "params" / "agent.yaml").get("max_iterations")
         step_tags = (*REWARD_TAGS, "Loss/value")
         scalars = self._scalars.load(path, (*step_tags, *LENGTH_TAGS))
@@ -351,7 +355,7 @@ class RunLibrary:
 
         steps = [s.steps[-1] for t in step_tags if (s := scalars.get(t))]
         return {
-            "task": task if isinstance(task, str) else None,
+            "task": recorded_task(path),
             "world": self._settings(engine, path)[1].model_dump(),
             "iterations_planned": planned if isinstance(planned, int) else None,
             "iteration": max(steps) + 1 if steps else None,

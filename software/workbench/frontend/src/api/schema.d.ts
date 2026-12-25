@@ -636,6 +636,8 @@ export interface components {
              * @enum {string}
              */
             code: "saved" | "current";
+            /** Other Checkout */
+            other_checkout: string | null;
             /** Simulation Step S */
             simulation_step_s: number | null;
             /** Actions Per Second */
@@ -916,6 +918,8 @@ export interface components {
              * @enum {string}
              */
             code: "saved" | "current";
+            /** Other Checkout */
+            other_checkout?: string | null;
             /** Rewards */
             rewards: components["schemas"]["RewardTermInfo"][];
             override: components["schemas"]["CodeRef"] | null;
@@ -1223,6 +1227,11 @@ export interface components {
             before_start: boolean;
             /** Seconds After Start */
             seconds_after_start: number | null;
+            /**
+             * From Git
+             * @default false
+             */
+            from_git: boolean;
             /** Changed Since Start */
             changed_since_start: string[];
             /** Command */
@@ -1241,6 +1250,8 @@ export interface components {
         /** SnapshotView */
         SnapshotView: {
             snapshot: components["schemas"]["Snapshot"] | null;
+            /** Wrong Copy */
+            wrong_copy: boolean;
             /** Engine Diffs */
             engine_diffs: {
                 [key: string]: string;

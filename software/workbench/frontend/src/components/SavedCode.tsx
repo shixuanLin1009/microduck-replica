@@ -13,13 +13,16 @@ export function SavedCode({ run }: { run: Schemas['RunSummary'] }) {
   const [comparing, setComparing] = useState(false);
   return (
     <Loaded query={query}>
-      {({ snapshot, engine_diffs }) => (
+      {({ snapshot, wrong_copy, engine_diffs }) => (
         <Stack>
           {snapshot ? (
             <Snapshot run={run} snapshot={snapshot} />
           ) : (
             <Alert color="yellow" title="這筆訓練沒有保存程式碼">
-              它開始的時候，工作台還沒有這個功能或沒有開著。設定（獎勵權重、參數）仍然保留，可以在「訓練邏輯」查看。
+              {wrong_copy
+                ? '當時保存到的是另一份工作目錄的程式碼，不是訓練它的那一份，所以不顯示。'
+                : '它開始的時候，工作台還沒有這個功能或沒有開著。'}
+              設定（獎勵權重、參數）仍然保留，可以在「訓練邏輯」查看。
             </Alert>
           )}
           {!snapshot && Object.keys(engine_diffs).length > 0 && (
@@ -84,10 +87,13 @@ function Snapshot({ run, snapshot }: { run: Schemas['RunSummary']; snapshot: Sch
       >
         <Stack>
           <Text size="sm">
-            {formatTime(snapshot.created_at)} 保存了 {files.length} 個檔案，
-            {snapshot.before_start
-              ? '在訓練開始前一刻。'
-              : `在訓練開始後 ${Math.round(snapshot.seconds_after_start ?? 0)} 秒。`}
+            {snapshot.from_git
+              ? `這 ${files.length} 個檔案是依訓練時記錄的版本，從 git 取回的。框架內建的檔案則是取回時電腦上的內容。`
+              : `${formatTime(snapshot.created_at)} 保存了 ${files.length} 個檔案，${
+                  snapshot.before_start
+                    ? '在訓練開始前一刻。'
+                    : `在訓練開始後 ${Math.round(snapshot.seconds_after_start ?? 0)} 秒。`
+                }`}
           </Text>
           <Select
             label="查看檔案"
@@ -138,6 +144,7 @@ function Snapshot({ run, snapshot }: { run: Schemas['RunSummary']; snapshot: Sch
               </Code>
             </>
           )}
+          {snapshot.packages.length > 0 && (
           <Accordion variant="contained">
             <Accordion.Item value="packages">
               <Accordion.Control>安裝的套件（{snapshot.packages.length}）</Accordion.Control>
@@ -146,6 +153,7 @@ function Snapshot({ run, snapshot }: { run: Schemas['RunSummary']; snapshot: Sch
               </Accordion.Panel>
             </Accordion.Item>
           </Accordion>
+          )}
         </Stack>
       </Section>
     </>

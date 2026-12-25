@@ -103,6 +103,8 @@ class Recipe(BaseModel):
     run_name: str | None
     # Which code the places refer to. "current" for a run means that its own code was not saved.
     code: Literal["saved", "current"]
+    # The project folder that trained the run, when it is not the configured one.
+    other_checkout: str | None = None
     rewards: list[RewardTermInfo]
     # Where to change rewards in your own project.
     override: CodeRef | None
@@ -239,14 +241,31 @@ def flatten(value: Any, name: str) -> dict[str, JsonValue]:
     return {name: simplify(value)}
 
 
-def guess_task(tasks: list[str], experiment: str, env: dict) -> str | None:
-    """mjlab does not record a run's task. Its experiment folder and terrain tell which it was."""
+def guess_task(index: CodeIndex, experiment: str, env: dict) -> tuple[str | None, bool]:
+    """mjlab does not record a run's task. The code tells which task writes to its experiment
+    folder; when that was renamed since, the skill in the folder's name does. The second value is
+    True for a name that only resembles the folder's."""
     terrain = (env.get("scene") or {}).get("terrain")
     kind = terrain.get("terrain_type") if isinstance(terrain, dict) else None
-    words = [word for word in experiment.lower().split("_") if word]
     ground = "flat" if kind == "plane" else "rough"
-    fitting = [t for t in tasks if all(word in t.lower() for word in [*words, ground])]
-    return fitting[0] if len(fitting) == 1 else None
+    exact = [r.task for r in index.registrations if index.experiment(r) == experiment]
+    skill = "".join(
+        word
+        for word in experiment.lower().split("_")
+        if not re.fullmatch(r"microduck|hd1910(ft)?|v\d+", word)
+    )
+    # Such as Mjlab-Hop-Flat-MicroDuck-HD1910FT.
+    similar = [
+        r.task
+        for r in index.registrations
+        if skill == (r.task.lower().split("-") + [""])[1]
+        and ("hd1910" in experiment.lower()) == ("hd1910" in r.task.lower())
+    ]
+    for found, guessed in ((exact, False), (similar, True)):
+        fitting = sorted({task for task in found if ground in task.lower()}) or found
+        if len(fitting) == 1:
+            return fitting[0], guessed
+    return None, False
 
 
 SettingsCode = tuple[dict, TaskCode, Callable[[str], str | None]]
@@ -280,8 +299,14 @@ class Recipes:
 
     # Settings ---------------------------------------------------------------------------------
 
-    def _live(self, engine: EngineId) -> tuple[list[CodeFile], dict[str, str]]:
-        files = live_files(engine_config(self._config, engine))
+    def _live(
+        self, engine: EngineId, run_id: str | None = None
+    ) -> tuple[list[CodeFile], dict[str, str]]:
+        """The code on disk now, in the checkout that a run was trained from."""
+        if run_id:
+            files = self._snapshots.origin(run_id).files()
+        else:
+            files = live_files(engine_config(self._config, engine))
         return files, read_texts(files)
 
     def _current_params(self, engine: EngineId, task: str, texts: dict[str, str]) -> Path:
@@ -343,15 +368,16 @@ class Recipes:
     def of_run(self, run_id: str, task: str | None) -> Recipe:
         engine: EngineId = run_id.split("~")[0]
         folder = self._runs.path(run_id)
-        guessed = task is None and (task := self._guess(run_id)) is not None
-        saved = self._snapshots.files(run_id)
-        files, texts = saved or self._live(engine)
-        index = self._index(run_id if saved else self._key(texts), files, texts)
+        saved, _, _, index = self._code(run_id)
+        guessed = False
+        if task is None:
+            task, guessed = self._guess(run_id, index)
         recipe = self._build(engine, task, folder / "params", index, run_id)
         return recipe.model_copy(
             update={
                 "task_guessed": guessed,
                 "code": "saved" if saved else "current",
+                "other_checkout": self._snapshots.other_checkout(run_id),
                 "run_id": run_id,
                 "run_name": folder.name,
             }
@@ -366,17 +392,21 @@ class Recipes:
         return env, code, _reader(files, texts)
 
     def code_of_run(self, run_id: str, task: str | None) -> SettingsCode:
-        saved = self._snapshots.files(run_id)
-        files, texts = saved or self._live(run_id.split("~")[0])
+        _, files, texts, index = self._code(run_id)
         env = read_yaml(self._runs.path(run_id) / "params" / "env.yaml")
-        code = self._index(run_id if saved else self._key(texts), files, texts).task(task or "")
-        return env, code, _reader(files, texts)
+        return env, index.task(task or ""), _reader(files, texts)
 
-    def _guess(self, run_id: str) -> str | None:
-        folder = self._runs.path(run_id)
+    def _code(self, run_id: str) -> tuple[bool, list[CodeFile], dict[str, str], CodeIndex]:
+        """The code of a run, and whether it is the code that trained it."""
+        saved = self._snapshots.files(run_id)
+        files, texts = saved or self._live(run_id.split("~")[0], run_id)
+        return saved is not None, files, texts, self._index(self._key(texts), files, texts)
+
+    def _guess(self, run_id: str, index: CodeIndex) -> tuple[str | None, bool]:
+        # The configured folder can be a link with another name than the code gave it.
+        folder = self._runs.path(run_id).resolve()
         env = read_yaml(folder / "params" / "env.yaml")
-        tasks = engine_config(self._config, run_id.split("~")[0]).tasks
-        return guess_task(tasks, folder.parent.name, env)
+        return guess_task(index, folder.parent.name, env)
 
     @staticmethod
     def _key(texts: dict[str, str]) -> str:
@@ -499,7 +529,7 @@ class Recipes:
         first = self._runs.path(before) / "params"
         old = self._snapshots.files(before)
         if after is None:
-            task = task or self._guess(before)
+            task = task or self._guess(before, self._code(before)[3])[0]
             if task is None:
                 raise SettingsError("不知道這筆訓練的任務，所以不能和目前的程式碼比較")
             new = self._live(engine)

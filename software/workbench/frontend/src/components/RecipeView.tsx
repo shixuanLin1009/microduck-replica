@@ -28,7 +28,7 @@ import {
   termMeaning,
   termTitle,
 } from '../lib/terms';
-import { CodeBlock, CodePlace } from './CodePlace';
+import { CodeBlock, CodePlace, OtherCheckout } from './CodePlace';
 import { Section } from './common';
 import { SERIES_COLORS } from './MetricChart';
 import { PlainTerm, TermNames } from './Plain';
@@ -75,6 +75,7 @@ export function RecipeView({ recipe }: { recipe: Recipe }) {
 export function RecipeNotes({ recipe }: { recipe: Recipe }) {
   return (
     <>
+      <OtherCheckout folder={recipe.other_checkout} />
       {recipe.run_id && recipe.code === 'current' && (
         <Alert color="yellow" title="這筆訓練沒有保存當時的程式碼">
           權重和參數是這筆訓練當時的設定。檔案位置和程式內容則來自電腦上目前的程式碼，可能已經改過。
@@ -82,7 +83,7 @@ export function RecipeNotes({ recipe }: { recipe: Recipe }) {
       )}
       {recipe.task_guessed && (
         <Alert color="yellow">
-          這筆訓練沒有記錄是哪個任務。修改位置是依 {recipe.task} 找的，這是從資料夾名稱和地形推測的。
+          這筆訓練沒有記錄是哪個任務。修改位置是依 {recipe.task} 找的，這是從資料夾名稱推測的。
         </Alert>
       )}
     </>

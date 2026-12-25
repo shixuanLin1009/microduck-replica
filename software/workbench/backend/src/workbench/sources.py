@@ -106,18 +106,18 @@ def project_folder(package: Path) -> Path:
     return package
 
 
-def live_files(config: EngineConfig) -> list[CodeFile]:
-    """The files on disk now. Packages that are not installed are left out."""
-    folders = search_folders(config)
-    found: dict[Path, CodeFile] = {}
-    if package := find_module(folders, config.project):
-        top = project_folder(package)
-        for path in _walk(top):
-            module = None
-            if path.is_relative_to(package):
-                module = _module_name(path.relative_to(package.parent))
-            name = PurePosixPath(config.project, path.relative_to(top))
-            found[path] = CodeFile(str(name), path, True, module)
+def project_files(top: Path, project: str) -> Iterator[CodeFile]:
+    """Every file of a task project; ``project`` is the name of its package."""
+    package = find_module([top / "src", top, top.parent], project)
+    for path in _walk(top):
+        module = None
+        if package and path.is_relative_to(package):
+            module = _module_name(path.relative_to(package.parent))
+        yield CodeFile(str(PurePosixPath(project, path.relative_to(top))), path, True, module)
+
+
+def library_files(config: EngineConfig, first: tuple[Path, ...] = ()) -> Iterator[CodeFile]:
+    folders = [*first, *search_folders(config)]
     for library in config.libraries:
         place = find_module(folders, library)
         if place is None:
@@ -126,8 +126,17 @@ def live_files(config: EngineConfig) -> list[CodeFile]:
         for path in _walk(place) if place.is_dir() else [place]:
             relative = PurePosixPath(path.relative_to(place.parent))
             name = PurePosixPath(*parent.split("."), relative)
-            module = _module_name(relative, parent)
-            found.setdefault(path, CodeFile(str(name), path, False, module))
+            yield CodeFile(str(name), path, False, _module_name(relative, parent))
+
+
+def live_files(config: EngineConfig, first: tuple[Path, ...] = ()) -> list[CodeFile]:
+    """The files on disk now. Packages that are not installed are left out."""
+    found: dict[Path, CodeFile] = {}
+    if package := find_module([*first, *search_folders(config)], config.project):
+        for file in project_files(project_folder(package), config.project):
+            found[file.path] = file
+    for file in library_files(config, first):
+        found.setdefault(file.path, file)
     return list(found.values())
 
 
@@ -141,6 +150,15 @@ class _Module:
     # Local name -> (module, name there).
     imports: dict[str, tuple[str, str]] = field(default_factory=dict)
     stars: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Registration:
+    task: str
+    module: _Module
+    call: ast.Call
+    # In a loop: what its names stand for in this round.
+    loop: dict[str, ast.expr]
 
 
 def _target_names(node: ast.stmt) -> list[str]:
@@ -249,6 +267,18 @@ class CodeIndex:
                 return found
         return None
 
+    def _mentioned(self, module: _Module, node: ast.AST) -> Iterator[tuple[_Module, ast.stmt]]:
+        """What a piece of code names: anything by its own name, and classes as ``module.Class``."""
+        for item in ast.walk(node):
+            if isinstance(item, ast.Name):
+                if found := self._find(module.file.module, item.id):
+                    yield found
+            elif isinstance(item, ast.Attribute) and isinstance(item.value, ast.Name):
+                source = module.imports.get(item.value.id)
+                found = self._find(".".join(source), item.attr) if source else None
+                if found and isinstance(found[1], ast.ClassDef):
+                    yield found
+
     def _ref(self, module: _Module, node: ast.AST) -> dict:
         lines = module.text.splitlines()
         decorators = getattr(node, "decorator_list", [])
@@ -292,47 +322,89 @@ class CodeIndex:
 
     # Settings ---------------------------------------------------------------------------------
 
-    def _registration(self, task: str) -> tuple[_Module, ast.Call] | None:
-        """The call that gives the task its name; exact names win over ones built from parts."""
-        loose = None
+    @cached_property
+    def registrations(self) -> list["Registration"]:
+        """Every task that the code registers, also those registered in a loop over a list."""
+        found = []
         for module in self._modules.values():
-            for call in ast.walk(module.tree):
-                if not isinstance(call, ast.Call):
-                    continue
-                for value in [*call.args, *(keyword.value for keyword in call.keywords)]:
-                    if isinstance(value, ast.Constant) and value.value == task:
-                        return module, call
-                    if isinstance(value, ast.JoinedStr):
-                        parts = [
-                            re.escape(str(p.value)) if isinstance(p, ast.Constant) else ".+"
-                            for p in value.values
-                        ]
-                        if re.fullmatch("".join(parts), task) and "".join(parts) != ".+":
-                            loose = loose or (module, call)
-        return loose
+            for statement in module.tree.body:
+                found += self._registered(module, statement, {})
+        return found
 
-    def _entry_points(self, module: _Module, call: ast.Call) -> list[tuple[_Module, ast.stmt]]:
+    def _registered(
+        self, module: _Module, node: ast.AST, loop: dict[str, ast.expr]
+    ) -> Iterator["Registration"]:
+        if isinstance(node, ast.For):
+            for names in self._rounds(module, node):
+                for child in node.body:
+                    yield from self._registered(module, child, loop | names)
+            return
+        if isinstance(node, ast.Call) and "register" in (_chain(node.func) or [""])[-1]:
+            named = {keyword.arg: keyword.value for keyword in node.keywords}
+            name = named.get("task_id") or named.get("id") or next(iter(node.args), None)
+            if name is not None and (task := self._text(module, name, loop)):
+                yield Registration(task, module, node, loop)
+            return
+        for child in ast.iter_child_nodes(node):
+            yield from self._registered(module, child, loop)
+
+    def _rounds(self, module: _Module, node: ast.For) -> Iterator[dict[str, ast.expr]]:
+        """What the names of a loop stand for in each round. Nothing for a list made by code."""
+        items = node.iter
+        if isinstance(items, ast.Name):
+            items = getattr(module.definitions.get(items.id), "value", None)
+        if not isinstance(items, (ast.Tuple, ast.List)):
+            return
+        for item in items.elts:
+            if isinstance(node.target, ast.Name):
+                yield {node.target.id: item}
+            elif isinstance(node.target, ast.Tuple) and isinstance(item, (ast.Tuple, ast.List)):
+                pairs = zip(node.target.elts, item.elts, strict=False)
+                yield {name.id: value for name, value in pairs if isinstance(name, ast.Name)}
+
+    def _text(self, module: _Module, node: ast.expr | None, loop: dict[str, ast.expr]) -> str:
+        """A string that the code writes down or puts together. Empty when it is not known."""
+        if isinstance(node, ast.Constant):
+            return str(node.value)
+        if isinstance(node, ast.JoinedStr):
+            parts = [self._text(module, part, loop) for part in node.values]
+            return "".join(parts) if all(parts) else ""
+        if isinstance(node, ast.FormattedValue):
+            return self._text(module, node.value, loop)
+        if isinstance(node, ast.Name):
+            if node.id in loop:
+                return self._text(module, loop[node.id], {})
+            value = getattr(module.definitions.get(node.id), "value", None)
+            return self._text(module, value, {}) if isinstance(value, ast.Constant) else ""
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "lower":
+            return self._text(module, node.func.value, loop).lower()
+        return ""
+
+    def _entry_points(self, registration: "Registration") -> list[tuple[_Module, ast.stmt]]:
+        module, call, loop = registration.module, registration.call, registration.loop
         found = []
         for name in _names(call):
-            found.append(self._find(module.file.module, name))
+            for inner in _names(loop[name]) if name in loop else [name]:
+                found.append(self._find(module.file.module, inner))
         for node in ast.walk(call):  # "package.module:Class", also as f"{_CFG}:Class"
-            text = None
-            if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                text = node.value
-            elif isinstance(node, ast.JoinedStr):
-                text = "".join(self._piece(module, piece) for piece in node.values)
-            if text and text.count(":") == 1:
-                found.append(self._find(*text.split(":")))
+            if isinstance(node, (ast.Constant, ast.JoinedStr)):
+                text = self._text(module, node, loop)
+                if text.count(":") == 1:
+                    found.append(self._find(*text.split(":")))
         return [item for item in found if item]
 
-    @staticmethod
-    def _piece(module: _Module, piece: ast.expr) -> str:
-        if isinstance(piece, ast.Constant):
-            return str(piece.value)
-        value = piece.value if isinstance(piece, ast.FormattedValue) else None
-        if isinstance(value, ast.Name):
-            value = getattr(module.definitions.get(value.id), "value", None)
-        return str(value.value) if isinstance(value, ast.Constant) else ""
+    def experiment(self, registration: "Registration") -> str | None:
+        """Name of the folder that this task's runs go to."""
+        module, call = registration.module, registration.call
+        places = [(module, call, registration.loop)]
+        places += [(m, node, {}) for m, node in self._entry_points(registration)]
+        for where, node, loop in places:
+            for item in ast.walk(node):
+                if not isinstance(item, ast.keyword) or item.arg != "experiment_name":
+                    continue
+                if name := self._text(where, item.value, loop):
+                    return name
+        return None
 
     def _reach(self, starts: list[tuple[_Module, ast.stmt]]) -> list[tuple[_Module, ast.stmt]]:
         """Everything the starting points are built from, nearest first."""
@@ -343,9 +415,7 @@ class CodeIndex:
             if id(node) in seen:
                 continue
             seen[id(node)] = (module, node)
-            for name in _names(node):
-                if found := self._find(module.file.module, name):
-                    queue.append(found)
+            queue += self._mentioned(module, node)
         return list(seen.values())
 
     def _bases(self, module: _Module, node: ast.stmt) -> list[tuple[_Module, ast.stmt]]:
@@ -357,14 +427,12 @@ class CodeIndex:
                 continue
             result.append(item)
             for base in item[1].bases:
-                for name in _names(base):
-                    if found := self._find(item[0].file.module, name):
-                        queue.append(found)
+                queue += self._mentioned(item[0], base)
         return result
 
     def task(self, task: str) -> "TaskCode":
-        registration = self._registration(task)
-        reached = self._reach(self._entry_points(*registration)) if registration else []
+        registration = next((item for item in self.registrations if item.task == task), None)
+        reached = self._reach(self._entry_points(registration)) if registration else []
         return TaskCode(self, reached)
 
 
@@ -383,9 +451,8 @@ class TaskCode:
                 continue
             for item in node.body:
                 if isinstance(item, (ast.Assign, ast.AnnAssign)) and section in _target_names(item):
-                    for name in _names(item):
-                        if found := self._index._find(module.file.module, name):
-                            result += [x for x in self._index._bases(*found) if x not in result]
+                    for found in self._index._mentioned(module, item):
+                        result += [x for x in self._index._bases(*found) if x not in result]
         return result
 
     def _group_classes(self, section: str, group: str) -> list[tuple[_Module, ast.stmt]]:

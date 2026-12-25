@@ -33,6 +33,16 @@ export function CodePlace({ place, label }: { place: CodeRef; label?: string }) 
   );
 }
 
+/** The repository can be checked out more than once, and changes in one copy do not reach another. */
+export function OtherCheckout({ folder }: { folder?: string | null }) {
+  if (!folder) return null;
+  return (
+    <Text size="sm">
+      這筆訓練用的是另一份工作目錄的程式碼，要改請改這裡面的檔案：<Code style={{ overflowWrap: 'anywhere' }}>{folder}</Code>
+    </Text>
+  );
+}
+
 /** A piece of code with the place it comes from. */
 export function CodeBlock({ place, label }: { place: CodeRef; label: string }) {
   return (

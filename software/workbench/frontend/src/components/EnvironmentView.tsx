@@ -15,7 +15,7 @@ import {
 } from '../lib/environment';
 import { formatNumber } from '../lib/metrics';
 import { formatValue } from '../lib/terms';
-import { CodePlace } from './CodePlace';
+import { CodePlace, OtherCheckout } from './CodePlace';
 import { Loaded, Section } from './common';
 import { MotorView } from './MotorView';
 
@@ -111,17 +111,18 @@ function Notes({ environment }: { environment: Environment }) {
       <Text size="sm">
         要改數值，請到每一項標示的檔案和行數。改完後從下一次訓練開始生效，不影響正在跑的訓練。
       </Text>
+      <OtherCheckout folder={environment.other_checkout} />
       {run_id && code === 'current' && (
         <Alert color="yellow" title="這筆訓練沒有保存當時的程式碼">
           數值是這筆訓練當時的設定，修改位置則來自電腦上目前的程式碼。數值已經改過的項目不會顯示位置。
         </Alert>
       )}
       {run_id && !task && (
-        <Alert color="yellow">這筆訓練沒有記錄是哪個任務，所以只能列出數值，找不到大部分的修改位置。</Alert>
+        <Alert color="yellow">電腦上的程式碼裡找不到這筆訓練的任務，所以只能列出數值，找不到大部分的修改位置。</Alert>
       )}
       {task_guessed && (
         <Alert color="yellow">
-          這筆訓練沒有記錄是哪個任務。修改位置是依 {task} 找的，這是從資料夾名稱和地形推測的。
+          這筆訓練沒有記錄是哪個任務。修改位置是依 {task} 找的，這是從資料夾名稱推測的。
         </Alert>
       )}
     </>

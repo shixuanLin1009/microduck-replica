@@ -256,13 +256,58 @@ def test_big_and_hidden_files_are_left_out(config):
     assert not {name for name in names if any(w in name for w in ("logs", "secret", "stl", "big"))}
 
 
-def test_task_of_an_mjlab_run_is_guessed():
-    tasks = ["Mjlab-Velocity-Flat-MicroDuck-HD1910", "Mjlab-Velocity-Rough-MicroDuck-HD1910"]
-    flat = {"scene": {"terrain": {"terrain_type": "plane"}}}
-    rough = {"scene": {"terrain": {"terrain_type": "generator"}}}
-    assert guess_task(tasks, "microduck_hd1910_velocity", flat) == tasks[0]
-    assert guess_task(tasks, "microduck_hd1910_velocity", rough) == tasks[1]
-    assert guess_task(tasks, "microduck_hd1910_balance", flat) is None
+TASKS = """\
+from lib import make_hop, make_walk
+
+WALK = RunnerCfg(experiment_name="duck_walk")
+
+for _ground, _rough in (("Flat", False), ("Rough", True)):
+    register_mjlab_task(
+        task_id=f"Mjlab-Walk-{_ground}-MicroDuck-HD1910", env_cfg=make_walk(_rough), rl_cfg=WALK
+    )
+for _skill, _make in (("Hop", make_hop), ("KickLeft", make_walk)):
+    register_mjlab_task(
+        task_id=f"Mjlab-{_skill}-Flat-MicroDuck-HD1910FT",
+        env_cfg=_make(),
+        rl_cfg=replace(WALK, experiment_name=f"microduck_hd1910ft_{_skill.lower()}"),
+    )
+for _name in names_made_by_code():
+    register_mjlab_task(task_id=_name)
+"""
+SKILLS = """\
+def make_walk(rough=False):
+    return Env(rewards={"track": Term(weight=1.0)})
+
+
+def make_hop():
+    cfg = make_walk()
+    cfg.rewards["jump"] = Term(weight=5.0)
+    return cfg
+"""
+
+
+def test_tasks_registered_in_a_loop(tmp_path):
+    files = [CodeFile(f"{n}.py", tmp_path / f"{n}.py", True, n) for n in ("tasks", "lib")]
+    index = CodeIndex(files, {"tasks.py": TASKS, "lib.py": SKILLS})
+    assert [(r.task, index.experiment(r)) for r in index.registrations] == [
+        ("Mjlab-Walk-Flat-MicroDuck-HD1910", "duck_walk"),
+        ("Mjlab-Walk-Rough-MicroDuck-HD1910", "duck_walk"),
+        ("Mjlab-Hop-Flat-MicroDuck-HD1910FT", "microduck_hd1910ft_hop"),
+        ("Mjlab-KickLeft-Flat-MicroDuck-HD1910FT", "microduck_hd1910ft_kickleft"),
+    ]
+    hop = index.task("Mjlab-Hop-Flat-MicroDuck-HD1910FT")
+    assert [(ref.file, ref.line) for ref in hop.settings("rewards", "jump")] == [("lib.py", 7)]
+    assert index.task("Mjlab-KickLeft-Flat-MicroDuck-HD1910FT").settings("rewards", "jump") == []
+
+    def guess(experiment: str, terrain: str = "plane") -> tuple[str | None, bool]:
+        return guess_task(index, experiment, {"scene": {"terrain": {"terrain_type": terrain}}})
+
+    assert guess("duck_walk") == ("Mjlab-Walk-Flat-MicroDuck-HD1910", False)
+    assert guess("duck_walk", "generator") == ("Mjlab-Walk-Rough-MicroDuck-HD1910", False)
+    assert guess("microduck_hd1910ft_hop") == ("Mjlab-Hop-Flat-MicroDuck-HD1910FT", False)
+    # The folder had another name when this one was trained.
+    assert guess("microduck_hd1910_hop_v2") == ("Mjlab-Hop-Flat-MicroDuck-HD1910FT", True)
+    assert guess("microduck_hd1910_dance") == (None, False)
 
 
 def test_flatten():

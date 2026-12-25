@@ -184,6 +184,7 @@ class Environment(BaseModel):
     task_guessed: bool
     run_id: str | None
     code: Literal["saved", "current"]
+    other_checkout: str | None
     simulation_step_s: float | None
     actions_per_second: float | None
     groups: list[SettingGroup]
@@ -264,6 +265,7 @@ class Environments:
             task_guessed=recipe.task_guessed,
             run_id=recipe.run_id,
             code=recipe.code,
+            other_checkout=recipe.other_checkout,
             simulation_step_s=recipe.timing.simulation_step_s,
             actions_per_second=recipe.timing.actions_per_second,
             groups=[SettingGroup(id=id_, settings=items) for id_, items in groups.items() if items],

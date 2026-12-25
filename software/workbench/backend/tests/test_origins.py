@@ -1,0 +1,219 @@
+"""Runs that were trained from another checkout of the repository than the configured one."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timedelta
+
+import pytest
+from fake_project import FILES
+from fastapi.testclient import TestClient
+
+from workbench.app import create_app
+from workbench.runs import RunLibrary
+from workbench.snapshots import SnapshotStore
+
+PACKAGE = "src/microduck_hd1910_isaaclab"
+SKILL = "Replica-Hop-Flat-MicroDuck-HD1910FT"
+SKILL_FILES = {
+    f"{PACKAGE}/tasks.py": FILES[f"{PACKAGE}/tasks.py"]
+    + """
+for _name, _module, _cfg in (("Hop", "hop_env_cfg", "Hop"),):
+    gym.register(
+        id=f"Replica-{_name}-Flat-MicroDuck-HD1910FT",
+        kwargs={"env_cfg_entry_point": f"microduck_hd1910_isaaclab.{_module}:{_cfg}EnvCfg"},
+    )
+""",
+    f"{PACKAGE}/hop_env_cfg.py": """\
+from . import env_cfg as walk
+from . import hop_mdp as mdp
+
+
+class HopRewardsCfg(walk.DuckRewardsCfg):
+    jump = RewTerm(func=mdp.jump, weight=5.0)
+
+
+class HopEnvCfg:
+    rewards: HopRewardsCfg = HopRewardsCfg()
+""",
+    f"{PACKAGE}/hop_mdp.py": "def jump(env):\n    return height(env)\n",
+}
+MJLAB_FILES = {
+    "pyproject.toml": "",
+    "src/mjlab_microduck/__init__.py": "",
+    "src/mjlab_microduck/tasks.py": """\
+def make_walk():
+    return Env(rewards={"track": Term(weight=1.0)})
+
+
+register_mjlab_task(
+    task_id="Mjlab-Velocity-Flat-MicroDuck-HD1910",
+    env_cfg=make_walk(),
+    rl_cfg=RunnerCfg(experiment_name="walk"),
+)
+""",
+}
+MJLAB_SKILL = """
+
+def make_hop():
+    return Env(rewards={"jump": Term(weight=5.0)})
+
+
+for _skill, _make in (("Hop", make_hop),):
+    register_mjlab_task(
+        task_id=f"Mjlab-{_skill}-Flat-MicroDuck-HD1910FT",
+        env_cfg=_make(),
+        rl_cfg=RunnerCfg(experiment_name=f"duck_{_skill.lower()}"),
+    )
+"""
+
+
+def git(folder, *args) -> str:
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+    return subprocess.run(
+        ["git", *identity, "-C", folder, *args], check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def write(folder, files):
+    for name, text in files.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(text)
+
+
+def link_package(root, source):
+    site = root / ".venv/lib/python3.12/site-packages"
+    site.mkdir(parents=True, exist_ok=True)
+    (site / "project.pth").write_text(f"{source}\n")
+
+
+@pytest.fixture
+def checkouts(config, tmp_path):
+    """A repository with only the walking tasks, and a second checkout that adds a hop."""
+    main, skills = tmp_path / "repo", tmp_path / "skills"
+    write(main / "training", MJLAB_FILES)
+    write(main / "training-isaaclab", FILES)
+    write(main, {".gitignore": ".venv\nlogs\n"})
+    git(tmp_path, "init", "-q", str(main))
+    git(main, "add", ".")
+    git(main, "commit", "-qm", "walk")
+    git(main, "worktree", "add", "-q", "--detach", str(skills))
+    tasks = MJLAB_FILES["src/mjlab_microduck/tasks.py"] + MJLAB_SKILL
+    write(skills / "training", {"src/mjlab_microduck/tasks.py": tasks})
+    write(skills / "training-isaaclab", SKILL_FILES)
+    git(skills, "add", ".")
+    git(skills, "commit", "-qm", "hop")
+    config.engines.mjlab.root = main / "training"
+    for checkout in (main, skills):
+        link_package(checkout / "training", checkout / "training/src")
+    (config.engines.isaaclab.root / ".venv/lib/python3.12/site-packages/fake.pth").write_text(
+        f"{main / 'training-isaaclab/src'}\n"
+    )
+    return main, skills
+
+
+def run_name(age: int) -> str:
+    return f"{datetime.now() - timedelta(seconds=age):%Y-%m-%d_%H-%M-%S}"
+
+
+def mjlab_run(checkouts, age: int) -> str:
+    main, skills = checkouts
+    run = skills / "training/logs/rsl_rl/duck_hop" / run_name(age)
+    env = "scene: {terrain: {terrain_type: plane}}\nrewards: {jump: {weight: 5.0, func: x:jump}}\n"
+    write(run, {"params/env.yaml": env, "params/agent.yaml": "num_steps_per_env: 24\n"})
+    logs = main / "training/logs/rsl_rl"
+    logs.mkdir(parents=True, exist_ok=True)
+    (logs / "duck_hop_v2").symlink_to(run.parent)
+    state = f"--- git commit ---\n{git(skills, 'rev-parse', 'HEAD')}\n\n\n--- git status ---\n"
+    write(run, {"git/skills.diff": state + "nothing to commit, working tree clean \n"})
+    return f"mjlab~duck_hop_v2~{run.name}"
+
+
+def isaac_run(config, age: int) -> str:
+    run = config.engines.isaaclab.log_root / "duck_hop" / run_name(age)
+    env = "rewards: {jump: {weight: 5.0, func: 'microduck_hd1910_isaaclab.hop_mdp:jump'},\n"
+    env += "  head_bias: {weight: 0.5}}\n"
+    write(run, {"params/env.yaml": env, "run.json": json.dumps({"task": SKILL})})
+    return f"isaaclab~duck_hop~{run.name}"
+
+
+def places(client, run_id) -> tuple[dict, list]:
+    recipe = client.get(f"/api/runs/{run_id}/recipe").json()
+    return recipe, [(s["path"], s["line"]) for s in recipe["rewards"][0]["settings"]]
+
+
+@pytest.fixture
+def pages(config):
+    config.server.state_dir.mkdir(exist_ok=True)
+    return TestClient(create_app(config), base_url="http://127.0.0.1:8200", client=("127.0.0.1", 5))
+
+
+def test_finished_mjlab_run_gets_its_code_from_git(checkouts, pages):
+    _, skills = checkouts
+    run_id = mjlab_run(checkouts, 4000)
+    # The checkout has moved on since.
+    write(skills / "training", {"src/mjlab_microduck/tasks.py": "# rewritten\n"})
+    recipe, found = places(pages, run_id)
+    assert recipe["task"] == "Mjlab-Hop-Flat-MicroDuck-HD1910FT" and not recipe["task_guessed"]
+    assert recipe["code"] == "saved" and recipe["other_checkout"] == str(skills / "training")
+    assert found == [(str(skills / "training/src/mjlab_microduck/tasks.py"), 13)]
+    view = pages.get(f"/api/runs/{run_id}/code").json()
+    assert view["snapshot"]["from_git"] and view["snapshot"]["git"][0]["subject"] == "hop"
+    assert pages.get(f"/api/runs/{run_id}/code.zip").status_code == 200
+
+
+def test_changed_checkout_is_not_taken_for_the_commit(checkouts, pages):
+    _, skills = checkouts
+    run_id = mjlab_run(checkouts, 4000)
+    diff = next(skills.glob("training/logs/rsl_rl/duck_hop/*/git/skills.diff"))
+    diff.write_text(
+        diff.read_text().replace("nothing to commit, working tree clean", "modified: x")
+    )
+    recipe, found = places(pages, run_id)
+    assert recipe["code"] == "current" and len(found) == 1
+
+
+def test_mjlab_run_is_saved_from_its_own_checkout(config, checkouts):
+    config.server.state_dir.mkdir(exist_ok=True)
+    run_id = mjlab_run(checkouts, 5)
+    store = SnapshotStore(config, RunLibrary(config))
+    store.tick()
+    snapshot = store.get(run_id)
+    assert not snapshot.from_git
+    assert all(f.path.startswith(str(checkouts[1])) for f in snapshot.files if f.own)
+
+
+def test_copy_of_the_wrong_checkout_is_not_shown(config, checkouts, pages):
+    _, skills = checkouts
+    run_id = isaac_run(config, 5)
+    SnapshotStore(config, RunLibrary(config)).tick()  # no process says where the code is
+    view = pages.get(f"/api/runs/{run_id}/code").json()
+    assert view["snapshot"] is None and view["wrong_copy"]
+    recipe, found = places(pages, run_id)
+    assert recipe["code"] == "current"
+    assert recipe["other_checkout"] == str(skills / "training-isaaclab")
+    assert found == [(str(skills / f"training-isaaclab/{PACKAGE}/hop_env_cfg.py"), 6)]
+    # From a class that is named through its module.
+    assert recipe["rewards"][1]["settings"][0]["file"].endswith("/env_cfg.py")
+
+
+def test_isaaclab_run_is_saved_from_the_path_of_its_process(config, checkouts):
+    source = checkouts[1] / "training-isaaclab/src"
+    training = subprocess.Popen(
+        [sys.executable, "-c", "input()", "--task", SKILL],
+        cwd=config.engines.isaaclab.root,
+        env=os.environ | {"PYTHONPATH": str(source)},
+        stdin=subprocess.PIPE,
+    )
+    try:
+        run_id = isaac_run(config, 0)
+        config.server.state_dir.mkdir(exist_ok=True)
+        store = SnapshotStore(config, RunLibrary(config))
+        store.tick()
+    finally:
+        training.communicate(b"\n")
+    shutil.rmtree(source)
+    snapshot = store.get(run_id)
+    assert f"microduck_hd1910_isaaclab/{PACKAGE}/hop_mdp.py" in {f.name for f in snapshot.files}
