@@ -13,9 +13,9 @@ import microduck_hd1910_isaaclab.tasks  # noqa: E402, F401  (registers the tasks
 from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry  # noqa: E402
 
 from microduck_hd1910_isaaclab import constants as c  # noqa: E402
-from microduck_hd1910_isaaclab.skills import flip_mdp, hop_mdp  # noqa: E402
+from microduck_hd1910_isaaclab.skills import flip_mdp, hop_mdp, tumble_mdp  # noqa: E402
 
-SKILLS = ["StandUp", "KickRight", "KickLeft", "Hop", "Backflip", "FrontFlip", "Dance"]
+SKILLS = ["StandUp", "KickRight", "KickLeft", "Hop", "Backflip", "FrontFlip", "BackTumble", "FrontTumble", "Dance"]
 ENTRY = "env_cfg_entry_point"
 
 
@@ -109,7 +109,8 @@ def env(monkeypatch):
         command_manager=SimpleNamespace(get_term=lambda name: command),
         data=data, command=command, ground=False, head_down=False, air=0.0,
     )
-    monkeypatch.setattr(flip_mdp, "touches_ground", lambda e, sensor: torch.tensor([e.head_down if "nonfoot" in sensor else e.ground]))
+    for module in (flip_mdp, tumble_mdp):
+        monkeypatch.setattr(module, "touches_ground", lambda e, sensor: torch.tensor([e.head_down if "nonfoot" in sensor else e.ground]))
     monkeypatch.setattr(hop_mdp, "_air_time", lambda e, cfg: torch.full((1, 2), e.air))
     return fake
 
@@ -190,6 +191,41 @@ def test_hold_lost_ends_only_a_failed_hold(env, cos, ground, step, lost):
     env.data.projected_gravity_b = _wrap([[math.sqrt(1.0 - cos**2), 0.0, -cos]])
     env.ground, env.episode_length_buf[:] = ground, step
     assert bool(flip_mdp.hold_lost(env)[0]) is lost
+
+
+def _tumble(env, seconds, rate):
+    """Pay for turning, and the part of it for turning in the air."""
+    env.data.root_link_ang_vel_b = _wrap([[0.0, rate, 0.0]])
+    total = air = 0.0
+    for _ in range(round(seconds / env.step_dt)):
+        env.common_step_counter += 1
+        total += tumble_mdp.tumble_progress(env).item() * env.step_dt
+        air += tumble_mdp.tumble_air_progress(env).item() * env.step_dt
+    return total, air
+
+
+@pytest.mark.parametrize("direction", [1.0, -1.0])
+def test_a_tumble_pays_one_turn_and_extra_in_the_air(env, direction):
+    tumble_mdp.tumble_state(env).direction = direction
+    env.ground = True
+    assert _tumble(env, 0.1, 10.0 * direction) == (0.0, 0.0)
+    assert _tumble(env, 0.1 + math.pi / 10.0, -10.0 * direction) == pytest.approx((0.5, 0.0), abs=0.02)
+    env.ground = False
+    assert _tumble(env, 1.0, -10.0 * direction) == pytest.approx((0.5, 0.5), abs=0.02)
+
+
+def test_standing_pays_only_after_the_tumble_and_only_on_the_feet(env, monkeypatch):
+    monkeypatch.setattr(tumble_mdp, "joint_offset", lambda e, cfg: torch.zeros(1, 14))
+    s, env.ground = tumble_mdp.tumble_state(env), True
+
+    def pay():
+        return tumble_mdp.tumble_stand(env, None, 0.115).item()
+
+    assert pay() == 0.0
+    s.best[:] = 2.0 * math.pi
+    assert pay() == pytest.approx(1.0)
+    env.head_down = True
+    assert pay() == pytest.approx(0.2)
 
 
 def _land(env, flight, z=0.115, cos=1.0):

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Train, score, export and film the HD-1910 skills in Isaac Lab, one after another.
 #
-#   bash scripts/train_skills.sh                        # all skills with their full budgets
-#   bash scripts/train_skills.sh hop backflip:3000      # chosen skills, optionally :iterations
+#   bash scripts/train_skills.sh                        # all skills but the tossed flips
+#   bash scripts/train_skills.sh hop backtumble:3000    # chosen skills, optionally :iterations
 #   ENVS=64 bash scripts/train_skills.sh hop:5          # smoke test
 #
 # ISAACLAB is the Isaac Lab folder (default ~/IsaacLab-3.1); its runs go to logs/rsl_rl there.
@@ -21,13 +21,15 @@ python=.venv/bin/python
 
 declare -A TASK=(
   [hop]=Hop [backflip]=Backflip [frontflip]=FrontFlip [dance]=Dance
+  [backtumble]=BackTumble [fronttumble]=FrontTumble
   [standup]=StandUp [kick-right]=KickRight [kick-left]=KickLeft
 )
 declare -A RUNS=(
   [hop]=hop [backflip]=backflip [frontflip]=frontflip [dance]=dance
+  [backtumble]=back_tumble [fronttumble]=front_tumble
   [standup]=standup [kick-right]=kick_right [kick-left]=kick_left
 )
-[ $# -gt 0 ] || set -- hop backflip frontflip dance standup kick-right kick-left
+[ $# -gt 0 ] || set -- hop backtumble fronttumble dance standup kick-right kick-left
 
 failed=0
 for item in "$@"; do

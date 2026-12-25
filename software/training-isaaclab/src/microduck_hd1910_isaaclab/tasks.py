@@ -47,6 +47,8 @@ for _name, _module, _cfg in (
     ("Hop", "hop_env_cfg", "Hop"),
     ("Backflip", "flip_env_cfg", "Backflip"),
     ("FrontFlip", "flip_env_cfg", "FrontFlip"),
+    ("BackTumble", "tumble_env_cfg", "BackTumble"),
+    ("FrontTumble", "tumble_env_cfg", "FrontTumble"),
     ("Dance", "dance_env_cfg", "Dance"),
 ):
     gym.register(

@@ -48,14 +48,17 @@ Isaac Lab BAM 驱动的 `error_gain=0.163`。
 | `Replica-KickRight-…` / `Replica-KickLeft-…` | 右脚、左脚踢球（左脚为右脚任务的镜像） | 3000 | Isaac Lab `exp/microduck` |
 | `Replica-Hop-…` | 收到指令后原地跳一次并站稳 | 5000 | 本仓库 `software/training` |
 | `Replica-Backflip-…` / `Replica-FrontFlip-…` | 踏板抛起后完成后空翻、前空翻并落地 | 6000 | microduck_rl `feat/backflip`，经 `software/training` |
+| `Replica-BackTumble-…` / `Replica-FrontTumble-…` | 从站姿靠自己的马达向后、向前翻一圈再站稳，中途可以用头或背撑地 | 6000 | 思路来自 microduck_rl 的 roulade |
 | `Replica-Dance-…` | 跟随一段 18 秒的舞蹈 | 7000 | `software/training` |
 
-空翻由一块按预定轨迹运动的踏板把机器人抛起，代替人手；**不是**机器人自己从地面起跳。
+`Backflip` / `FrontFlip` 由一块按预定轨迹运动的踏板把机器人抛起，代替人手；**不是**机器人自己
+从地面起跳，只留作参考。不用踏板的版本是 `BackTumble` / `FrontTumble`：每回合一半的机器人从翻到
+一半的姿势开始，翻转不论着地或腾空都计分，腾空的部分另外加分。
 张嘴不需要训练，嘴的舵机不在 14 维动作里。
 
 ```bash
 # 依次训练、评分、导出 ONNX、录影；结果写到 logs/skills/<技能>.{json,onnx,mp4,log}
-bash scripts/train_skills.sh                      # 全部技能
+bash scripts/train_skills.sh                      # 除踏板空翻外的全部技能
 bash scripts/train_skills.sh hop backflip:3000    # 指定技能，可指定轮数
 ENVS=64 bash scripts/train_skills.sh hop:5        # 冒烟测试
 
@@ -74,9 +77,10 @@ uv run --no-sync python /path/to/scripts/skill_eval.py hop model_4999.pt --json 
 | 技能 | 结果 | 尚存问题 |
 |---|---|---|
 | 跳跃 | 100% 跳起并站稳，滞空 0.16 s，约 3.1 cm | 落地深蹲约 0.5 s |
-| 后空翻 | 99.6% 转满一圈并站稳 | 落地后头仰约 2 s |
-| 前空翻 | 99.0% 转满一圈并站稳 | 落地后头部持续上下摆动 |
+| 后空翻（踏板） | 99.6% 转满一圈并站稳 | 落地后头仰约 2 s |
+| 前空翻（踏板） | 99.0% 转满一圈并站稳 | 落地后头部持续上下摆动 |
 | 右脚 / 左脚踢球 | 100% 踢中，不摔倒，球速约 1.3 m/s | |
+| 不用踏板的后翻 / 前翻 | 尚未训练；配置测试与 CPU 冒烟测试通过 | |
 | 跳舞 | 96.9% 结束时站稳 | 第一版躯干俯仰误差 19.5°（等于没有做俯仰），已加罚项，重练中 |
 | 爬起 | 坐姿 100%，趴、仰、侧躺 0% | 停在“双脚加头顶地”的姿势；已改奖励，重练中 |
 

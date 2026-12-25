@@ -39,7 +39,7 @@ from isaaclab_rl.entrypoints.backends.runner_rsl_rl import (
 from isaaclab_rl.entrypoints.common import close_env
 from isaaclab_tasks.utils import resolve_task_config
 
-from microduck_hd1910_isaaclab.skills import dance_mdp, flip_mdp, hop_mdp
+from microduck_hd1910_isaaclab.skills import dance_mdp, flip_mdp, hop_mdp, tumble_mdp
 from microduck_hd1910_isaaclab.skills.common_mdp import trunk_cos_tilt, trunk_height
 
 # skill: (name in the task id, seconds to run)
@@ -50,6 +50,8 @@ SKILLS = {
     "hop": ("Hop", 3.0),
     "backflip": ("Backflip", 5.0),
     "frontflip": ("FrontFlip", 5.0),
+    "backtumble": ("BackTumble", 6.0),
+    "fronttumble": ("FrontTumble", 6.0),
     "dance": ("Dance", 18.2),
 }
 HOP_AT_S = 0.5
@@ -94,6 +96,9 @@ def prepare(cfg, skill: str, args: argparse.Namespace, video_dir: str) -> None:
         cfg.commands.base_velocity.recover_s = 1.0e6  # one jump only
     elif skill in ("backflip", "frontflip"):
         cfg.events.draw_toss.params["hold_range"] = (1.0, 2.0)
+    elif skill in ("backtumble", "fronttumble"):
+        cfg.curriculum.midway_starts = None
+        cfg.events.start_tumble.params["midway_prob"] = 0.0
     if args.video:
         # Camera decides the view at every step; this only makes the visualizer exist from the start.
         cfg.sim.visualizer_cfgs = VisualizerCfg(eye=(0.5, -0.5, 0.25), lookat=(0.0, 0.0, CAMERA_HEIGHT), focal_length=24.0)
@@ -224,6 +229,17 @@ def flip_result(s, standing, state) -> dict:
     }
 
 
+def tumble_result(standing, state) -> dict:
+    turned = torch.rad2deg(state.best)
+    full = turned >= FULL_TURN_DEG
+    return {
+        "median_turn_deg": median(turned, digits=0),
+        "median_turn_in_air_deg": median(torch.rad2deg(state.air), digits=0),
+        "full_turn_pct": pct(full),
+        "landed_pct": pct(full & standing),
+    }
+
+
 def dance_result(s) -> dict:
     rms = s["error"][1:].square().mean(0).sqrt()  # (num_envs, channel)
     degrees = 180.0 / math.pi
@@ -255,6 +271,8 @@ def score(env, policy, skill: str, filmed: bool) -> dict:
         return out | standup_result(s, standing, upright, dt)
     if skill in ("backflip", "frontflip"):
         out |= flip_result(s, standing, flip_mdp.flip_state(task))
+    elif skill in ("backtumble", "fronttumble"):
+        out |= tumble_result(standing, tumble_mdp.tumble_state(task))
     else:
         if skill == "hop":
             out |= hop_result(s, standing, dt)
