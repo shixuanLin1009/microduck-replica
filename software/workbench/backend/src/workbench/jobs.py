@@ -186,7 +186,7 @@ class JobQueue:
                 else f"訓練程式以代碼 {code} 結束，原因請看紀錄最後幾行"
             )
 
-        if settings.score and settings.engine == "isaaclab" and job.status != "failed":
+        if settings.score and job.status != "failed":
             self._score(job, settings)
 
     def _show(self, job: Job, settings: TrainSettings) -> None:

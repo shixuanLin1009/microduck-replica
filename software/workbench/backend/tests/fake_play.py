@@ -48,6 +48,40 @@ SCORE = {
 }
 
 
+BODIES = ["trunk_base", "neck", "jaw_soft", "leg", "leg_2", "ankle_left", "ankle_right"]
+
+
+def write_motions(folder: Path) -> None:
+    """A robot that slides along, or tips over when it is pushed hard."""
+    folder.mkdir(parents=True)
+    tests = [(walk["name"], walk["command"], None) for walk in SCORE["walks"]]
+    for push in SCORE["pushes"]:
+        side, force = push["side"], push["force"]
+        pushed = {"side": side, "force": force, "start": 3.0, "seconds": 0.2}
+        tests.append((f"push_{side}_{force:g}", [0.2, 0, 0], pushed))
+    for name, command, push in tests:
+        fell_at = 4.0 if push and push["force"] == 3 else None
+        frames = 99 if fell_at else 200
+        poses = []
+        for frame in range(frames):
+            x, y = (0.8 * command[i] * frame / 25 for i in (0, 1))
+            heights = (0.12, 0.18, 0.24, 0.07, 0.07, 0.02, 0.02)
+            poses.append([v for z in heights for v in (x, y, z, 0, 0, 0, 1)])
+        motion = {
+            "test": name,
+            "fps": 25.0,
+            "command": command,
+            "push": push,
+            "fell_at": fell_at,
+            "bodies": BODIES,
+            "poses": poses,
+            "velocity": [[0.8 * v for v in command]] * frames,
+            "terms": ["track_lin_vel", "air_time", "action_rate_l2"],
+            "rewards": [[0.9, 0.2, 0.5]] * frames,
+        }
+        (folder / f"{name}.json").write_text(json.dumps(motion))
+
+
 def option(name: str) -> str | None:
     return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else None
 
@@ -106,8 +140,9 @@ async def main():
         return
     if (option("--checkpoint") or option("--checkpoint-file") or "").endswith("model_0.pt"):
         raise SystemExit("cannot load this checkpoint")
-    if "score" in sys.argv:
+    if "--motions" in sys.argv:
         await asyncio.sleep(0.5)
+        write_motions(Path(option("--motions")))
         Path(option("--output")).write_text(json.dumps(SCORE))
         return
     port = int(os.environ["_VISER_PORT_OVERRIDE"])

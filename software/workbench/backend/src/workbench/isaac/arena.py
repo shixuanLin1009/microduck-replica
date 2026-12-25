@@ -4,11 +4,12 @@ The workbench runs this file inside Isaac Lab's own Python environment, so it mu
 anything from the workbench. Two modes:
 
     arena.py play  --task T (--checkpoint FILE | --follow RUN_DIR) --control SOCKET --status FILE
-    arena.py score --task T --checkpoint FILE --output FILE
+    arena.py score --task T --checkpoint FILE --output FILE --motions DIR
 
 ``play`` shows one robot on a Viser page and obeys JSON messages sent to a Unix datagram socket:
 walk, auto, push, throw, reset and camera. With ``--follow`` it switches to each new checkpoint of
-a run that is still training. ``score`` runs a fixed test without a page and writes the result.
+a run that is still training. ``score`` runs the tests of ``robot_test.py`` without a page, and
+writes the result and the recorded motions.
 """
 
 import argparse
@@ -52,6 +53,10 @@ from isaaclab_rl.entrypoints.common import (
 )
 from isaaclab_tasks.utils import resolve_task_config, setup_preset_cli
 
+# Python looks for modules beside this file, and what both engines share is one folder up.
+sys.path.append(str(Path(__file__).resolve().parents[1] / "in_engine"))
+from robot_test import NUM_ENVS, run_tests, without_weights
+
 CAMERA_OFFSET = (0.46, -0.38, 0.24)
 CAMERA_TARGET_HEIGHT = 0.14
 # Everything drawn in the 3D view is below one of these.
@@ -93,25 +98,6 @@ AUTO_WALK = (
     (2.0, 0.0, 0.0, 0.0),
 )
 
-SCORE_WALKS = (
-    ("stand", (0.0, 0.0, 0.0)),
-    ("forward_slow", (0.15, 0.0, 0.0)),
-    ("forward_fast", (0.3, 0.0, 0.0)),
-    ("backward", (-0.2, 0.0, 0.0)),
-    ("left", (0.0, 0.2, 0.0)),
-    ("right", (0.0, -0.2, 0.0)),
-    ("turn_left", (0.0, 0.0, 0.8)),
-    ("turn_right", (0.0, 0.0, -0.8)),
-)
-SCORE_PUSH_FORCES = (1.0, 2.0, 3.0)
-SCORE_PUSH_SIDES = ("front", "back", "left", "right")
-SCORE_PUSH_COMMAND = (0.2, 0.0, 0.0)
-SCORE_PUSH_START_S = 3.0
-SCORE_PUSH_SECONDS = 0.2
-SCORE_ROBOTS = 16  # per test
-SCORE_SECONDS = 8.0
-SCORE_SETTLE_S = 1.0
-
 
 class ChosenVelocityCommand(UniformVelocityCommand):
     """Commands exactly ``target`` (num_envs, 3) instead of random velocities."""
@@ -133,6 +119,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--control", type=Path)
     parser.add_argument("--status", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--motions", type=Path)
     add_common_play_args(parser, agent_default="rsl_rl_cfg_entry_point", agent_help="agent config")
     cli_args.add_rsl_rl_args(parser)
     add_launcher_args(parser)
@@ -457,83 +444,27 @@ class Player:
             time.sleep(max(0.0, self.dt - (time.monotonic() - started)))
 
 
-def score(env, policy) -> dict:
-    """Run every test at the same time, 16 robots each, and count the first fall of each robot."""
-    robot = Robot(env)
-    task = env.unwrapped
-    pushes = [(side, force) for force in SCORE_PUSH_FORCES for side in SCORE_PUSH_SIDES]
-    commands = [command for _, command in SCORE_WALKS] + [SCORE_PUSH_COMMAND] * len(pushes)
-    target = torch.tensor(commands, device=task.device).repeat_interleave(SCORE_ROBOTS, dim=0)
-    robot.command.target[:] = target
-    first_push = len(SCORE_WALKS) * SCORE_ROBOTS
-    pushed = torch.arange(first_push, task.num_envs, device=task.device, dtype=torch.int32)
+class TestedRobot(Robot):
+    """What ``robot_test`` needs, see there."""
 
-    fell = torch.zeros(task.num_envs, dtype=torch.bool, device=task.device)
-    total = torch.zeros(task.num_envs, 3, device=task.device)
-    samples = torch.zeros(task.num_envs, 1, device=task.device)
-    push_start = round(SCORE_PUSH_START_S / task.step_dt)
-    push_end = push_start + round(SCORE_PUSH_SECONDS / task.step_dt)
-    obs, _ = env.reset()
-    for step in range(round(SCORE_SECONDS / task.step_dt)):
-        if step == push_start:
-            forces = torch.cat(
-                [
-                    -force * robot.from_side(side)[first_push + i * SCORE_ROBOTS :][:SCORE_ROBOTS]
-                    for i, (side, force) in enumerate(pushes)
-                ]
-            )
-            robot.push(forces, pushed)
-        elif step == push_end:
-            robot.release()
-        obs, _, dones, _ = env.step(policy(obs))
-        policy.reset(dones)
-        fell |= dones.bool()
-        if step * task.step_dt >= SCORE_SETTLE_S:
-            standing = (~fell).unsqueeze(1)
-            total += robot.velocity() * standing
-            samples += standing
+    def __init__(self, env):
+        super().__init__(env)
+        self.num_envs, self.step_dt = self.env.num_envs, self.env.step_dt
+        self.bodies = list(self.asset.body_names)
+        manager = self.env.reward_manager
+        self.terms = list(manager.active_terms)
+        self.weights = [manager.get_term_cfg(name).weight for name in self.terms]
 
-    mean = total / samples.clamp(min=1)
-    measured = samples.squeeze(1) > 0
+    def set_command(self, target: torch.Tensor) -> None:
+        self.command.target[:] = target
 
-    def average(values: torch.Tensor, rows: slice) -> list[float] | None:
-        """Mean over the robots that stood long enough to be measured."""
-        kept = values[rows][measured[rows]]
-        return kept.mean(dim=0).tolist() if len(kept) else None
+    def poses(self) -> torch.Tensor:
+        poses = self.asset.data.body_link_pose_w.torch.clone()
+        poses[..., :3] -= torch.as_tensor(self.env.scene.env_origins, device=self.device)[:, None]
+        return poses
 
-    speed_error = (mean[:, :2] - target[:, :2]).norm(dim=1, keepdim=True)
-    turn_error = (mean[:, 2:] - target[:, 2:]).abs()
-    walks = []
-    for i, (name, command) in enumerate(SCORE_WALKS):
-        rows = slice(i * SCORE_ROBOTS, (i + 1) * SCORE_ROBOTS)
-        errors = average(torch.cat((speed_error, turn_error), dim=1), rows)
-        walks.append(
-            {
-                "name": name,
-                "command": command,
-                "velocity": average(mean, rows),
-                "speed_error": errors and errors[0],
-                "turn_error": errors and errors[1],
-                "fall_rate": fell[rows].float().mean().item(),
-            }
-        )
-    return {
-        "robots_per_test": SCORE_ROBOTS,
-        "seconds": SCORE_SECONDS,
-        "push_seconds": SCORE_PUSH_SECONDS,
-        "walks": walks,
-        "pushes": [
-            {
-                "side": side,
-                "force": force,
-                "fall_rate": fell[first_push + i * SCORE_ROBOTS :][:SCORE_ROBOTS]
-                .float()
-                .mean()
-                .item(),
-            }
-            for i, (side, force) in enumerate(pushes)
-        ],
-    }
+    def rewards(self) -> torch.Tensor:
+        return without_weights(self.env.reward_manager._step_reward, self.weights)
 
 
 def main() -> None:
@@ -549,8 +480,7 @@ def main() -> None:
     if args.mode == "play":
         prepare_play(env_cfg)
     else:
-        tests = len(SCORE_WALKS) + len(SCORE_PUSH_FORCES) * len(SCORE_PUSH_SIDES)
-        prepare(env_cfg, tests * SCORE_ROBOTS)
+        prepare(env_cfg, NUM_ENVS)
     with launch_simulation(env_cfg, args), contextlib.ExitStack() as cleanup:
         agent_cfg = cli_args.update_rsl_rl_cfg(agent_cfg, args)
         env_cfg.seed = agent_cfg.seed
@@ -567,7 +497,8 @@ def main() -> None:
         else:
             runner.load(str(checkpoint), map_location=agent_cfg.device)
             with torch.inference_mode():
-                result = score(env, runner.get_inference_policy(device=env.unwrapped.device))
+                policy = runner.get_inference_policy(device=env.unwrapped.device)
+                result = run_tests(env, policy, TestedRobot(env), args.motions)
             write_json(args.output, result)
 
 

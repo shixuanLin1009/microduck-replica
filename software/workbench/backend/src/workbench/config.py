@@ -80,6 +80,11 @@ class ModelsConfig(_Section):
     folders: list[Path] = [Path("../microduck-replica-cad")]
 
 
+class RobotConfig(_Section):
+    # MuJoCo description whose bodies have the same names as in both engines.
+    model: Path = Path("software/training/src/mjlab_microduck/robot/microduck/robot_walk.xml")
+
+
 class ProjectConfig(_Section):
     """Another project's web page on this PC, offered on the start page."""
 
@@ -92,6 +97,7 @@ class Config(_Section):
     server: ServerConfig = Field(default_factory=ServerConfig)
     engines: EnginesConfig = Field(default_factory=EnginesConfig)
     models: ModelsConfig = Field(default_factory=ModelsConfig)
+    robot: RobotConfig = Field(default_factory=RobotConfig)
     projects: list[ProjectConfig] = [
         ProjectConfig(name="EBiM 機械手臂", description="EBiM-SN 2027 機器人競賽", port=8000)
     ]
@@ -106,6 +112,7 @@ class Config(_Section):
             (self.server, "state_dir"),
             (self.engines.isaaclab, "root"),
             (self.engines.mjlab, "root"),
+            (self.robot, "model"),
         ):
             setattr(section, name, absolute(getattr(section, name)))
         self.models.folders = [absolute(folder) for folder in self.models.folders]
