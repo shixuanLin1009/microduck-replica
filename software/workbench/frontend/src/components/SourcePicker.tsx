@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 
 import { type EngineId, isActive, useEngines, useJobs, useRuns } from '../api/client';
+import { taskTitle } from '../lib/runs';
 import { formatTime } from '../lib/time';
 
 const RECENT_RUNS = 30;
@@ -40,7 +41,7 @@ export function SourcePicker({ children }: { children: (source: Source) => React
         .filter((run, i) => i < RECENT_RUNS || `run:${run.id}` === chosen)
         .map((run) => ({
           value: `run:${run.id}`,
-          label: `${run.name}（${run.engine_label}，${formatTime(run.started_at)}）`,
+          label: `${run.name}（${taskTitle(run)}，${run.engine_label}，${formatTime(run.started_at)}）`,
         })),
     },
   ];
@@ -58,7 +59,7 @@ export function SourcePicker({ children }: { children: (source: Source) => React
       />
       {kind === 'run' && children({ kind, runId: first, live: first === training?.run_id })}
       {kind === 'code' && children({ kind, engine: first as EngineId, task })}
-      {ready && !chosen && '兩套訓練引擎目前都不能用，請看「新增訓練」頁的說明。'}
+      {ready && !chosen && '兩套訓練框架目前都不能用，請看「新增訓練」頁的說明。'}
     </>
   );
 }

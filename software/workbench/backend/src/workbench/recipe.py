@@ -495,7 +495,7 @@ class Recipes:
         """What changed from one run to another, or to the code on disk when ``after`` is None."""
         engine: EngineId = before.split("~")[0]
         if after is not None and not after.startswith(f"{engine}~"):
-            raise SettingsError("兩筆訓練必須來自同一套訓練引擎")
+            raise SettingsError("兩筆訓練必須來自同一套訓練框架")
         first = self._runs.path(before) / "params"
         old = self._snapshots.files(before)
         if after is None:

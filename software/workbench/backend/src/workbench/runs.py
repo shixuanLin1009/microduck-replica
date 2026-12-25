@@ -14,9 +14,12 @@ from pydantic import BaseModel
 from .config import Config
 from .engines import ENGINE_LABELS, CheckpointRef, EngineId, SettingsError, engine_config
 from .events import ScalarStore, downsample
+from .world import World, describe_world
 
 REWARD_TAGS = ("Training/mean_reward", "Train/mean_reward")
 LENGTH_TAGS = ("Training/mean_episode_length", "Train/mean_episode_length")
+# Raise this when the facts kept about a run change, so that they are read again.
+FACTS_VERSION = 2
 _CHECKPOINT = re.compile(r"model_(\d+)\.pt")
 _RUN_ID = re.compile(r"(isaaclab|mjlab)~([\w.-]+)~([\w.-]+)", re.ASCII)
 _RUN_DIR = re.compile(r"(\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d)(?:_(.+))?")
@@ -52,7 +55,9 @@ class RunSummary(BaseModel):
     experiment: str
     folder: str
     name: str
+    # None when the training did not record it, as in mjlab.
     task: str | None
+    world: World
     started_at: datetime | None
     updated_at: datetime
     iterations_planned: int | None
@@ -115,9 +120,10 @@ def reward_terms(env: dict) -> list[RewardTerm]:
 
 
 @lru_cache(maxsize=64)
-def _rewards(path: Path, _modified: float) -> list[RewardTerm]:
+def _settings(engine: EngineId, path: Path, _modified: float) -> tuple[list[RewardTerm], World]:
     """Settings files do not change, but are long and slow to read."""
-    return reward_terms(read_yaml(path))
+    env = read_yaml(path)
+    return reward_terms(env), describe_world(engine, env)
 
 
 class RunLibrary:
@@ -198,11 +204,15 @@ class RunLibrary:
         )
 
     def rewards(self, run_id: str) -> list[RewardTerm]:
-        path = self.path(run_id) / "params" / "env.yaml"
+        return self._settings(run_id.split("~")[0], self.path(run_id))[0]
+
+    @staticmethod
+    def _settings(engine: EngineId, folder: Path) -> tuple[list[RewardTerm], World]:
+        path = folder / "params" / "env.yaml"
         try:
-            return _rewards(path, path.stat().st_mtime)
+            return _settings(engine, path, path.stat().st_mtime)
         except OSError:
-            return []
+            return [], World()
 
     def metrics(self, run_id: str, tags: list[str], max_points: int) -> list[MetricSeries]:
         scalars = self._scalars.load(self.path(run_id), tags)
@@ -225,13 +235,13 @@ class RunLibrary:
         events = list(path.glob("events.out.tfevents.*"))
         stats = [p.stat() for p in events] or [path.stat()]
         updated = max(s.st_mtime for s in stats)
-        stamp = [updated, sum(s.st_size for s in stats) if events else 0]
+        stamp = [FACTS_VERSION, updated, sum(s.st_size for s in stats) if events else 0]
         with self._lock:
             cached = self._cache.get(run_id)
         if cached and cached["stamp"] == stamp:
             facts = cached["facts"]
         else:
-            facts = self._facts(path)
+            facts = self._facts(engine, path)
             with self._lock:
                 self._cache[run_id] = {"stamp": stamp, "facts": facts}
         folder = _RUN_DIR.fullmatch(path.name)
@@ -250,7 +260,7 @@ class RunLibrary:
             **facts,
         )
 
-    def _facts(self, path: Path) -> dict:
+    def _facts(self, engine: EngineId, path: Path) -> dict:
         try:
             task = json.loads((path / "run.json").read_text(encoding="utf-8")).get("task")
         except (OSError, ValueError):
@@ -265,6 +275,7 @@ class RunLibrary:
         steps = [s.steps[-1] for t in step_tags if (s := scalars.get(t))]
         return {
             "task": task if isinstance(task, str) else None,
+            "world": self._settings(engine, path)[1].model_dump(),
             "iterations_planned": planned if isinstance(planned, int) else None,
             "iteration": max(steps) + 1 if steps else None,
             "reward": last(REWARD_TAGS),

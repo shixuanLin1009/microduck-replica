@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Group, Loader, Select, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Button, Group, Loader, Select, Stack, Text, Tooltip } from '@mantine/core';
 import { type HotkeyItem, useHotkeys, useMediaQuery, useWindowEvent } from '@mantine/hooks';
 import {
   IconAdjustments,
@@ -30,9 +30,10 @@ import {
 import { jointsOf } from '../../lib/anatomy';
 import { scoreMotion } from '../../lib/motion';
 import { Playback } from '../../lib/playback';
+import { taskCode, taskTitle, UNKNOWN, worldText } from '../../lib/runs';
 import { sortTests } from '../../lib/tests';
 import { formatTime } from '../../lib/time';
-import { EngineBadge, Loaded, showError } from '../common';
+import { FrameworkBadge, Loaded, PhysicsBadge, showError, SimulatorBadge } from '../common';
 import { RunCharts } from '../RunCharts';
 import { SavedCode } from '../SavedCode';
 import { DuckView } from './DuckView';
@@ -303,9 +304,15 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
         <div key={tab.id} className="run-panel-body">
           {/* The header of a phone has no room for it. */}
           {phone && (
-            <Group mb="sm">
-              <EngineBadge engine={summary.engine} name={summary.name} />
-            </Group>
+            <Stack gap={4} mb="sm">
+              <Text size="sm">任務：{taskTitle(summary)}</Text>
+              <Text size="sm">模擬環境：{worldText(summary.world) || UNKNOWN}</Text>
+              <Group gap="xs">
+                <FrameworkBadge engine={summary.engine} name={summary.name} />
+                <SimulatorBadge world={summary.world} />
+                <PhysicsBadge world={summary.world} />
+              </Group>
+            </Stack>
           )}
           {panels[tab.id]()}
         </div>
@@ -413,11 +420,11 @@ function HeaderBar(props: {
                 <Text size="sm" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                   {run.name}
                 </Text>
-                <EngineBadge engine={run.engine} name={run.name} />
+                <FrameworkBadge engine={run.engine} name={run.name} />
               </Group>
               {/* Many runs share a name, such as those of the different skills. */}
               <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-                {run.task ?? run.experiment}
+                {taskTitle(run)}・{taskCode(run)}
               </Text>
               <Text size="xs" c="dimmed">
                 {run.iteration?.toLocaleString('en-US') ?? '–'} 輪・{formatTime(run.updated_at)}
@@ -426,7 +433,15 @@ function HeaderBar(props: {
           );
         }}
       />
-      {!phone && <EngineBadge engine={summary.engine} name={summary.name} />}
+      {!phone && (
+        <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
+          <FrameworkBadge engine={summary.engine} name={summary.name} />
+          <Group gap={6} wrap="nowrap" visibleFrom="xl">
+            <SimulatorBadge world={summary.world} />
+            <PhysicsBadge world={summary.world} />
+          </Group>
+        </Group>
+      )}
       {checkpoint && (
         <Select
           aria-label="檢查點"

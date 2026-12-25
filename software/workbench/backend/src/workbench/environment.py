@@ -5,8 +5,6 @@ Every value comes from the settings a training uses. Nothing is copied into this
 data sheet of the servo, which no engine knows.
 """
 
-import json
-import logging
 import math
 import re
 from collections.abc import Callable
@@ -15,12 +13,20 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, JsonValue
 
-from .config import REPO_ROOT
 from .engines import EngineId
 from .recipe import Recipe, Recipes, Stage, Term, flatten, simplify
 from .sources import CodeRef, TaskCode
-
-log = logging.getLogger(__name__)
+from .world import (
+    FRICTION,
+    MOTOR,
+    ROBOT,
+    FitId,
+    has_backlash,
+    lookup,
+    published_fits,
+    read_fit,
+    same_fit,
+)
 
 GroupId = Literal[
     "motor",
@@ -33,37 +39,10 @@ GroupId = Literal[
     "disturbance",
     "physics",
 ]
-FitId = Literal["feetech", "luwu"]
-
-# The two published fits of the HD-1910, to name the one in use and to compare with.
-FITS: dict[FitId, Path] = {
-    "feetech": REPO_ROOT / "software/training-isaaclab/params/feetech_hd1910_7_4V_m6.json",
-    "luwu": REPO_ROOT / "software/training/src/mjlab_microduck/robot/hd1910/1910_m6.json",
-}
-# BAM's control law for each motor type: duty = error * kp * error_gain * error_gain_ratio,
-# limited to max_pwm. The parameter files leave these two numbers to the code of BAM.
-BAM_LAWS = {
-    "sts3215": {"error_gain": 0.166, "max_pwm": 0.97},
-    "hd1910": {"error_gain": 0.163, "max_pwm": 0.97},
-}
 # HD-1910-C001 data sheet of 2026-09-07, at 7.4 V: 15 kg.cm and 113 rpm.
 DATASHEET_STALL_NM = 1.471
 DATASHEET_SPEED = 11.83
 NOMINAL_VOLTAGE = 7.4
-
-FRICTION = (
-    "friction_base",
-    "friction_stribeck",
-    "dtheta_stribeck",
-    "alpha",
-    "friction_viscous",
-    "load_friction_motor",
-    "load_friction_external",
-    "load_friction_motor_stribeck",
-    "load_friction_external_stribeck",
-    "load_friction_motor_quad",
-    "load_friction_external_quad",
-)
 
 # Where each engine keeps a setting: (group, name on the page, path). A name is used by both
 # engines when it means the same. ``{robot}`` and ``{motor}`` are filled in below.
@@ -127,11 +106,6 @@ SETTINGS: dict[EngineId, list[tuple[GroupId, str, str]]] = {
         ("physics", "nconmax", "sim.nconmax"),
         ("physics", "njmax", "sim.njmax"),
     ],
-}
-ROBOT = {"isaaclab": "scene.robot", "mjlab": "scene.entities.robot"}
-MOTOR = {
-    "isaaclab": "scene.robot.actuators.servos",
-    "mjlab": "scene.entities.robot.articulation.actuators.0",
 }
 # Settings of the terrain generator that shape the ground the robot walks on.
 TERRAIN_SHAPES = ("step_height_range", "grid_height_range", "slope_range", "noise_range")
@@ -225,52 +199,11 @@ class Environment(BaseModel):
     other: dict[str, JsonValue]
 
 
-def lookup(data: Any, path: str) -> Any:
-    for part in path.split("."):
-        if isinstance(data, dict):
-            data = data.get(part)
-        elif isinstance(data, (list, tuple)) and part.isdigit() and int(part) < len(data):
-            data = data[int(part)]
-        else:
-            return None
-    return data
-
-
-def read_fit(text: str) -> dict[str, float]:
-    """A BAM parameter file, with the names that Isaac Lab uses."""
-    data = json.loads(text)
-    law = BAM_LAWS.get(str(data.get("actuator")).lower(), {})
-    result = {key: data[key] for key in ("kt", "armature", *FRICTION) if key in data}
-    if "R" in data:
-        result["resistance"] = data["R"]
-    if law:
-        result["error_gain"] = law["error_gain"] * data.get("error_gain_ratio", 1.0)
-        result["max_pwm"] = law["max_pwm"]
-    return result
-
-
 def _motor(values: dict[str, Any]) -> Motor | None:
     needed = ("kt", "resistance", "max_pwm")
     if not all(isinstance(values.get(name), (int, float)) for name in needed):
         return None
     return Motor(**{name: values.get(name) for name in (*needed, "max_current")})
-
-
-def _published() -> dict[FitId, dict[str, float]]:
-    found = {}
-    for name, path in FITS.items():
-        try:
-            found[name] = read_fit(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as error:
-            log.warning("Cannot read %s: %s", path, error)
-    return found
-
-
-def _same_fit(values: dict[str, Any], fit: dict[str, float]) -> bool:
-    return all(
-        isinstance(values.get(name), (int, float)) and math.isclose(values[name], number)
-        for name, number in fit.items()
-    )
 
 
 class Environments:
@@ -324,7 +257,7 @@ class Environments:
         self._events(env, recipe, code, groups)
         self._terrain(env, add)
 
-        fits = _published()
+        fits = published_fits()
         return Environment(
             engine=engine,
             task=recipe.task,
@@ -335,18 +268,11 @@ class Environments:
             actions_per_second=recipe.timing.actions_per_second,
             groups=[SettingGroup(id=id_, settings=items) for id_, items in groups.items() if items],
             motor=_motor(values),
-            fit=next((name for name, fit in fits.items() if _same_fit(values, fit)), None),
+            fit=next((name for name, fit in fits.items() if same_fit(values, fit)), None),
             fits={name: parsed for name, fit in fits.items() if (parsed := _motor(fit))},
-            backlash=self._has_backlash(engine, env, motor),
+            backlash=has_backlash(engine, env),
             other=self._other(env, used),
         )
-
-    @staticmethod
-    def _has_backlash(engine: EngineId, env: dict, motor: dict) -> bool:
-        if engine == "isaaclab":
-            return bool(motor.get("backlash_joint_template"))
-        # mjlab only records which function loads the robot's model.
-        return "backlash" in str(lookup(env, f"{ROBOT[engine]}.spec_fn"))
 
     @staticmethod
     def _motor_file(

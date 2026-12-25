@@ -163,12 +163,24 @@ try {
   await page.getByRole('button', { name: '播放', exact: true }).click();
   await shot('score');
 
-  // The engine is beside the name, also where another run is chosen.
+  // The framework is beside the name, also where another run is chosen.
   await page.locator('.header-slot').getByText('Isaac Lab', { exact: true }).waitFor();
   await page.getByRole('combobox', { name: '訓練紀錄' }).click();
   await page.getByRole('option').getByText('Isaac Lab', { exact: true }).first().waitFor();
   await shot('choose-run');
   await page.keyboard.press('Escape');
+
+  // The list of runs tells the task, the simulated world and the three kinds of software.
+  const back = page.url();
+  await page.goto(`${URL}/runs`);
+  const row = page.getByRole('row').filter({ hasText: 'Newton' }).first();
+  for (const text of ['走路・平地', '平地', 'Isaac Lab', 'Newton', 'MuJoCo Warp']) {
+    await row.getByText(text, { exact: true }).waitFor();
+  }
+  await shot('run-list');
+  await page.getByLabel('篩選').fill('崎嶇');
+  await page.getByText('還沒有訓練紀錄。').waitFor();
+  await page.goto(back);
 
   // Click a part of the training logic: its explanation, and the same mark on the robot.
   await tab('訓練邏輯').click();

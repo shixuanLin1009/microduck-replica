@@ -1057,6 +1057,7 @@ export interface components {
             name: string;
             /** Task */
             task: string | null;
+            world: components["schemas"]["World"];
             /** Started At */
             started_at: string | null;
             /**
@@ -1450,6 +1451,25 @@ export interface components {
             turn_error: number | null;
             /** Fall Rate */
             fall_rate: number;
+        };
+        /**
+         * World
+         * @description Every field is read from the settings the training saved. None when they do not tell.
+         */
+        World: {
+            /** Simulator */
+            simulator?: string | null;
+            /** Physics Engine */
+            physics_engine?: string | null;
+            /** Motor */
+            motor?: ("feetech" | "luwu") | "xl330" | null;
+            /** Terrain */
+            terrain?: ("flat" | "rough") | null;
+            /**
+             * Backlash
+             * @default false
+             */
+            backlash: boolean;
         };
     };
     responses: never;

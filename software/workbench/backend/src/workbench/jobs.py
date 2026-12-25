@@ -236,7 +236,7 @@ class JobQueue:
         if settings.checkpoint is None:
             return None
         if not settings.checkpoint.run_id.startswith(f"{settings.engine}~"):
-            raise SettingsError("檢查點必須來自同一套訓練引擎")
+            raise SettingsError("檢查點必須來自同一套訓練框架")
         return self._runs.checkpoint(settings.checkpoint)
 
     def _dir(self, job_id: int) -> Path:

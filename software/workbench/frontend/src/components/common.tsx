@@ -3,7 +3,8 @@ import { useDisclosure } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import type { ReactNode } from 'react';
 
-import { type EngineId, errorMessage, isActive, type Job, useStopJob } from '../api/client';
+import { type EngineId, errorMessage, isActive, type Job, type Run, useStopJob } from '../api/client';
+import { FRAMEWORKS, physicsPlain, simulatorPlain, UNKNOWN } from '../lib/runs';
 
 const STATUS: Record<Job['status'], { label: string; color: string }> = {
   queued: { label: '排隊中', color: 'gray' },
@@ -28,31 +29,42 @@ export function StatusBadge({ status }: { status: Job['status'] }) {
   );
 }
 
-const ENGINES: Record<EngineId, { label: string; color: string }> = {
-  isaaclab: { label: 'Isaac Lab', color: 'indigo' },
-  mjlab: { label: 'mjlab', color: 'orange' },
-};
-
-export const engineLabel = (engine: EngineId) => ENGINES[engine].label;
-
-/** The first part of a run's id is its engine. */
-export const engineOf = (runId: string) => runId.split('~')[0] as EngineId;
-
-/** Which program trains. `name` is the run's: some are named after settings taken from the other one. */
-export function EngineBadge({ engine, name = '' }: { engine: EngineId; name?: string }) {
-  const { label, color } = ENGINES[engine];
-  const copied = engine === 'isaaclab' && /mjlab/i.test(name);
+function Label(props: { text: string; color: string; plain: string }) {
   return (
-    <Tooltip
-      label={`訓練軟體是 ${label}。${copied ? '名稱裡的 mjlab 是指獎勵設定照 mjlab 版。' : ''}`}
-      multiline
-      maw={280}
-    >
-      <Badge color={color} variant="light" size="sm" tt="none" style={{ flexShrink: 0 }} styles={{ label: { overflow: 'visible' } }}>
-        {label}
+    <Tooltip label={props.plain} multiline maw={300} events={{ hover: true, focus: true, touch: true }}>
+      <Badge
+        color={props.color}
+        variant="light"
+        size="sm"
+        tt="none"
+        style={{ flexShrink: 0 }}
+        styles={{ label: { overflow: 'visible' } }}
+      >
+        {props.text}
       </Badge>
     </Tooltip>
   );
+}
+
+/** Which program trains. `name` is the run's: some are named after settings taken from the other one. */
+export function FrameworkBadge({ engine, name = '' }: { engine: EngineId; name?: string }) {
+  const { label, color, plain } = FRAMEWORKS[engine];
+  const copied = engine === 'isaaclab' && /mjlab/i.test(name);
+  return (
+    <Label
+      text={label}
+      color={color}
+      plain={`訓練框架：執行強化學習。${plain}${copied ? '名稱裡的 mjlab 是指獎勵設定照 mjlab 版。' : ''}`}
+    />
+  );
+}
+
+export function SimulatorBadge({ world }: { world: Run['world'] }) {
+  return <Label text={world.simulator ?? UNKNOWN} color="gray" plain={simulatorPlain(world)} />;
+}
+
+export function PhysicsBadge({ world }: { world: Run['world'] }) {
+  return <Label text={world.physics_engine ?? UNKNOWN} color="gray" plain={physicsPlain(world)} />;
 }
 
 export function Section(props: { title: ReactNode; right?: ReactNode; children: ReactNode }) {

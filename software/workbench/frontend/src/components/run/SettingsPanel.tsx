@@ -2,13 +2,17 @@ import { Anchor, Code, Stack, Table, Text } from '@mantine/core';
 import { Link } from 'react-router';
 
 import type { Job, Schemas } from '../../api/client';
+import { taskCode, taskTitle, UNKNOWN, worldText } from '../../lib/runs';
 import { formatTime } from '../../lib/time';
 
 export function SettingsPanel({ detail, job }: { detail: Schemas['RunDetail']; job?: Job }) {
   const { summary } = detail;
   const rows = [
-    ['引擎', summary.engine_label],
-    ['任務', summary.task ?? summary.experiment],
+    ['任務', `${taskTitle(summary)}（${taskCode(summary)}）`],
+    ['模擬環境', worldText(summary.world) || UNKNOWN],
+    ['訓練框架', summary.engine_label],
+    ['模擬軟體', summary.world.simulator ?? UNKNOWN],
+    ['物理引擎', summary.world.physics_engine ?? UNKNOWN],
     ['開始時間', formatTime(summary.started_at)],
   ];
   return (

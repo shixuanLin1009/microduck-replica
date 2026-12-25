@@ -23,8 +23,9 @@ episode_length_s: 20.0
 sim:
   dt: 0.005
   physics:
-    class_type: some.module:Manager
+    class_type: isaaclab_newton.physics.newton_manager:NewtonManager
     solver_cfg:
+      class_type: isaaclab_newton.physics.mjwarp_solver:MJWarpSolver
       iterations: 100
       ccd_iterations: 35
 scene:

@@ -192,7 +192,7 @@ function JobForm(props: {
         <Section title="訓練什麼">
           <Stack>
             <SegmentedControl
-              aria-label="訓練引擎"
+              aria-label="訓練框架"
               data={engines.map((e) => ({ value: e.id, label: e.label }))}
               value={values.engine}
               disabled={checkpoint !== null}

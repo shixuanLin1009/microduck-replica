@@ -5,9 +5,10 @@ import { useSearchParams } from 'react-router';
 
 import { fetchRun } from '../api/client';
 import { ChangesView } from '../components/ChangesView';
-import { engineLabel, engineOf, Loaded } from '../components/common';
+import { Loaded } from '../components/common';
 import { MAX_SERIES } from '../components/MetricChart';
 import { type ChartRun, RunCharts } from '../components/RunCharts';
+import { engineOf, frameworkLabel } from '../lib/runs';
 
 export function ComparePage() {
   const [search] = useSearchParams();
@@ -63,7 +64,7 @@ function Changes({ runs }: { runs: ChartRun[] }) {
   const [after, setAfter] = useState(sorted[1]!.id);
   const data = sorted.map((run) => ({
     value: run.id,
-    label: `${run.name}（${engineLabel(engineOf(run.id))}）`,
+    label: `${run.name}（${frameworkLabel(engineOf(run.id))}）`,
   }));
   const sameEngine = engineOf(before) === engineOf(after);
   return (
@@ -77,7 +78,7 @@ function Changes({ runs }: { runs: ChartRun[] }) {
       ) : sameEngine ? (
         <ChangesView before={before} after={after} />
       ) : (
-        <Alert>這兩筆用不同的訓練引擎，設定的寫法不同，沒辦法逐項比較。</Alert>
+        <Alert>這兩筆用不同的訓練框架，設定的寫法不同，沒辦法逐項比較。</Alert>
       )}
     </Stack>
   );

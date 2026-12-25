@@ -78,6 +78,14 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
 - A place in the code is shown only when the code there gives exactly the value on the page. Values that come from the engine's own defaults have no place.
 - Settings that this page does not know by name are listed under 其他底層設定 by their address in the settings file. Settings about display, files and logging are left out.
 
+### Which run used what
+
+訓練紀錄 shows this for every run, and the filter searches it. It is read from the run's own `params/env.yaml` by `backend/src/workbench/world.py`; anything the settings do not tell is shown as 未記錄 or –.
+
+- 任務: a plain name, with the name in the program below it. mjlab does not record its task, so its experiment folder is shown instead.
+- 模擬環境: whose measurements the motor uses (told by its torque constant and resistance, or by the parameter file), the terrain, and gear play when it is on.
+- 訓練框架 (Isaac Lab, mjlab), 模擬軟體 (Newton, MuJoCo, Isaac Sim) and 物理引擎 (MuJoCo Warp, PhysX). Isaac Lab is not Isaac Sim: it can run on Newton without it, as the runs listed so far do.
+
 ## The test
 
 The same program, `backend/src/workbench/in_engine/robot_test.py`, runs in Isaac Lab and in mjlab. 320 simulated robots run at the same time for 8 seconds, 16 per test: eight walking commands, and twelve pushes (1, 2 and 3 N for 0.2 seconds, from four sides) while walking forward at 0.2 m/s. The speed error compares each robot's mean velocity after the first second with its command. Results and recordings (about 3 MB per checkpoint) are kept in the workbench's state folder. Testing a checkpoint again gives slightly different falls, so do not read much into a difference of one or two robots. The results describe the simulation, not the real robot.

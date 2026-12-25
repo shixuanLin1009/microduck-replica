@@ -5,8 +5,9 @@ from conftest import ISAAC_TASK
 from test_recipe import OWN, place, train
 
 from workbench.config import REPO_ROOT
-from workbench.environment import FITS, SETTINGS, read_fit
+from workbench.environment import SETTINGS
 from workbench.sources import CodeFile, CodeIndex
+from workbench.world import FITS, read_fit
 
 
 def settings_of(environment: dict) -> dict[tuple[str, str], dict]:

@@ -6,6 +6,7 @@ import { useRuns } from '../api/client';
 import { Loaded } from '../components/common';
 import { MAX_SERIES } from '../components/MetricChart';
 import { RunTable } from '../components/RunTable';
+import { runWords } from '../lib/runs';
 
 export function RunsPage() {
   const runs = useRuns();
@@ -25,7 +26,7 @@ export function RunsPage() {
       <Group>
         <TextInput
           aria-label="篩選"
-          placeholder="用名稱、引擎或任務篩選"
+          placeholder="用名稱、任務、環境或標籤篩選"
           value={filter}
           onChange={(event) => setFilter(event.currentTarget.value)}
           style={{ flex: 1, maxWidth: 360 }}
@@ -44,9 +45,7 @@ export function RunsPage() {
       <Loaded query={runs}>
         {(all) => (
           <RunTable
-            runs={all.filter((run) =>
-              `${run.name} ${run.engine_label} ${run.task} ${run.experiment}`.toLowerCase().includes(words),
-            )}
+            runs={all.filter((run) => runWords(run).includes(words))}
             selected={selected}
             onToggle={toggle}
           />

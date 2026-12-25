@@ -10,7 +10,7 @@ import {
   useRun,
   useViewer,
 } from '../api/client';
-import { EngineBadge, Loaded, Section, showError, StatusBadge, StopButton } from '../components/common';
+import { FrameworkBadge, Loaded, Section, showError, StatusBadge, StopButton } from '../components/common';
 import { JobProgress } from '../components/JobProgress';
 import { LogView } from '../components/LogView';
 import { Player } from '../components/Player';
@@ -86,7 +86,7 @@ export function JobPage() {
           <Group justify="space-between">
             <Group gap="sm">
               <Title order={3}>{job.name}</Title>
-              <EngineBadge engine={job.settings.engine} />
+              <FrameworkBadge engine={job.settings.engine} />
               <StatusBadge status={job.status} />
             </Group>
             <Group gap="xs">
