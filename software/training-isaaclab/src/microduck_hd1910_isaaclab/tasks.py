@@ -37,3 +37,24 @@ gym.register(
         "rsl_rl_with_symmetry_cfg_entry_point": f"{_CFG}:HD1910RoughSymmetricPPORunnerCfg",
     },
 )
+
+# Skills. All use Feetech's fit, 61 observations and 14 actions like walking, on flat ground.
+_SKILLS = "microduck_hd1910_isaaclab.skills"
+for _name, _module, _cfg in (
+    ("StandUp", "recover_kick_env_cfg", "StandUp"),
+    ("KickRight", "recover_kick_env_cfg", "KickRight"),
+    ("KickLeft", "recover_kick_env_cfg", "KickLeft"),
+    ("Hop", "hop_env_cfg", "Hop"),
+    ("Backflip", "flip_env_cfg", "Backflip"),
+    ("FrontFlip", "flip_env_cfg", "FrontFlip"),
+    ("Dance", "dance_env_cfg", "Dance"),
+):
+    gym.register(
+        id=f"Replica-{_name}-Flat-MicroDuck-HD1910FT",
+        entry_point="isaaclab.envs:ManagerBasedRLEnv",
+        disable_env_checker=True,
+        kwargs={
+            "env_cfg_entry_point": f"{_SKILLS}.{_module}:{_cfg}EnvCfg",
+            "rsl_rl_cfg_entry_point": f"{_SKILLS}.{_module}:{_cfg}PPORunnerCfg",
+        },
+    )

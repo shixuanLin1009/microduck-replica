@@ -1,0 +1,77 @@
+# Copyright (c) 2022-2026, The Isaac Lab Project Developers (https://github.com/isaac-sim/IsaacLab/blob/main/CONTRIBUTORS.md).
+# All rights reserved.
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+"""Joint-position actions with action-owned or articulation-owned encoder calibration."""
+
+from __future__ import annotations
+
+import torch
+from isaaclab.envs.mdp.actions.actions_cfg import JointPositionActionCfg
+from isaaclab.envs.mdp.actions.joint_actions import JointPositionAction
+from isaaclab.utils.configclass import configclass
+from isaaclab.managers import SceneEntityCfg
+from .events import encoder_bias
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from isaaclab.envs import ManagerBasedEnv
+
+
+class ArticulationEncoderBiasAction(JointPositionAction):
+    r"""Joint position action that compensates the joint-encoder calibration error.
+
+    .. math::
+
+        \text{target} = \text{default} + \text{scale} \times \text{action} - \text{bias}
+
+    This is the action-side half of the encoder-bias randomization, and it only makes sense
+    together with the observation-side half,
+    :func:`~isaaclab_tasks.contrib.microduck.mdp.observations.joint_pos_rel_articulation_biased`: the actor sees
+    ``joint_pos + bias`` and the target subtracts ``bias``, so a policy commanding ``a`` reads back
+    ``a`` while the true joint settles at ``default + a - bias``. What the bias then perturbs is
+    the *robot*, not the policy's frame of reference -- the joints of a leg no longer agree on
+    where zero is, which is exactly the calibration error the term models. Using only one half
+    instead trains a policy against a permanent offset in its own commands.
+
+    Both halves read the same tensor, so a task must give this term and the biased observation the
+    same asset.
+    """
+
+    cfg: ArticulationEncoderBiasActionCfg
+    """The configuration of the action term."""
+
+    def __init__(self, cfg: ArticulationEncoderBiasActionCfg, env: ManagerBasedEnv):
+        super().__init__(cfg, env)
+        # resolved eagerly so a mismatched asset fails at construction rather than at the first step
+        self._encoder_bias = encoder_bias(env, SceneEntityCfg(cfg.asset_name))
+
+    @property
+    def joint_ids(self) -> torch.Tensor | slice:
+        """Indices of the joints this term drives, in ``asset_cfg.joint_ids`` order.
+
+        Public accessor for the base class's ``_joint_ids``: this task family's reward terms need
+        to cross-reference an action term's driven joints against their own ``asset_cfg`` selection
+        (see :func:`~isaaclab_tasks.contrib.microduck.mdp.rewards.action_over_limit_penalty` and
+        :class:`~isaaclab_tasks.contrib.microduck.mdp.rewards.joint_action_rate_l2`), and the base
+        :class:`~isaaclab.envs.mdp.actions.joint_actions.JointAction` exposes no public equivalent.
+        """
+        return self._joint_ids
+
+    def apply_actions(self):
+        # written out rather than delegated: this runs once per physics step, so subtracting the
+        # bias into ``processed_actions`` would compound it over the decimation window
+        target = self.processed_actions - self._encoder_bias[:, self._joint_ids]
+        self._asset.actuators.target_command.set_position_index(value=target, joint_ids=self._joint_ids)
+
+
+@configclass
+class ArticulationEncoderBiasActionCfg(JointPositionActionCfg):
+    """Configuration for the encoder-bias-compensating joint position action term.
+
+    Please refer to the :class:`ArticulationEncoderBiasAction` class for more details.
+    """
+
+    class_type: type[ArticulationEncoderBiasAction] = ArticulationEncoderBiasAction

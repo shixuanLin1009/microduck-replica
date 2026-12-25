@@ -37,6 +37,42 @@ Isaac Lab BAM 驱动的 `error_gain=0.163`。
 （膝盖平均弯约 ±0.78 rad，比官方 XL330 同样 6000 轮的 ±0.40 蹲得深），飞特版膝盖扭矩饱和时间
 较少（27% 对 37%）。以上都只是仿真结果。
 
+## 技能任务（爬起、踢球、跳跃、空翻、跳舞）
+
+全部使用飞特官方 m6 参数、820 g 整机质量，接口与行走相同（61 维观测、14 维动作、50 Hz），
+平地，物理引擎 MuJoCo Warp（Newton 后端）。
+
+| 任务 | 内容 | 轮数 | 来源 |
+|---|---|---|---|
+| `Replica-StandUp-Flat-MicroDuck-HD1910FT` | 趴、仰、坐姿爬起 | 6000 | Isaac Lab `exp/microduck` |
+| `Replica-KickRight-…` / `Replica-KickLeft-…` | 右脚、左脚踢球（左脚为右脚任务的镜像） | 3000 | Isaac Lab `exp/microduck` |
+| `Replica-Hop-…` | 收到指令后原地跳一次并站稳 | 5000 | 本仓库 `software/training` |
+| `Replica-Backflip-…` / `Replica-FrontFlip-…` | 踏板抛起后完成后空翻、前空翻并落地 | 6000 | microduck_rl `feat/backflip`，经 `software/training` |
+| `Replica-Dance-…` | 跟随一段 18 秒的舞蹈 | 7000 | `software/training` |
+
+空翻由一块按预定轨迹运动的踏板把机器人抛起，代替人手；**不是**机器人自己从地面起跳。
+张嘴不需要训练，嘴的舵机不在 14 维动作里。
+
+```bash
+# 依次训练、评分、导出 ONNX、录影；结果写到 logs/skills/<技能>.{json,onnx,mp4,log}
+bash scripts/train_skills.sh                      # 全部技能
+bash scripts/train_skills.sh hop backflip:3000    # 指定技能，可指定轮数
+ENVS=64 bash scripts/train_skills.sh hop:5        # 冒烟测试
+
+# 单独评分（在 Isaac Lab 目录执行）
+uv run --no-sync python /path/to/scripts/skill_eval.py hop model_4999.pt --json hop.json
+```
+
+脚本把本目录的 `src` 放在 `PYTHONPATH` 最前面，因此可以从 git worktree 直接训练，不影响
+已安装的版本。Isaac Lab 默认在 `~/IsaacLab-3.1`，可用 `ISAACLAB=` 修改。
+
+`src/microduck_hd1910_isaaclab/skills/pollen/` 是从 Isaac Lab `exp/microduck` 分支原样取来的
+爬起和踢球任务（BSD-3-Clause），说明见该目录的 README。
+
+验证状态（2026-12-25）：七个任务都能在 CPU 上建立并运行，奖励有限；跳跃、后空翻、爬起、跳舞、
+左脚踢球各跑过 1 到 2 轮 CPU 训练。相同的开环动作下，空翻的转动量与 mjlab 版接近
+（后空翻中位数 347° 对约 336°，前空翻 399° 对约 394°）。**尚未完成正式训练，未在实机上验证。**
+
 ## 与官方 XL330 任务的差别
 
 | 项目 | 官方 | 本版本 |
