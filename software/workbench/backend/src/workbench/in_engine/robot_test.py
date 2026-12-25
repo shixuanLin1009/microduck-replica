@@ -184,5 +184,5 @@ def measure_all(terms) -> None:
 
 
 def without_weights(rewards: torch.Tensor, weights: list[float]) -> torch.Tensor:
-    """Engines keep each term multiplied by its weight."""
+    """Engines keep each term multiplied by its weight. Terms that are off become NaN."""
     return rewards / torch.tensor(weights, device=rewards.device)

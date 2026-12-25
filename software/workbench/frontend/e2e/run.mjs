@@ -3,7 +3,7 @@
 // Set CHROMIUM to a browser binary, and SHOTS to a folder to keep screenshots.
 import { execFileSync, spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -251,8 +251,32 @@ try {
   await page.locator('.run-joints span', { hasText: /^14$/ }).click();
   await page.locator('.run-joint[data-marked="true"]', { hasText: 'right_ankle' }).waitFor();
 
+  // A run of another skill: its own numbers, no walking commands, and no training from here.
+  const jumps = await fetch(`${URL}/api/runs`).then((r) => r.json());
+  const { path: walked } = await fetch(`${URL}/api/runs/${jumps.find((r) => r.name === 'baseline_smoke_wb1').id}`).then((r) => r.json());
+  const jumped = join(isaac, 'logs/rsl_rl/fake_hop/2026-01-02_03-04-05_jump');
+  cpSync(walked, jumped, { recursive: true });
+  writeFileSync(join(jumped, 'run.json'), JSON.stringify({ task: 'Replica-Hop-Flat-MicroDuck-HD1910FT' }));
+  await page.goto(`${URL}/runs/isaaclab~fake_hop~2026-01-02_03-04-05_jump?tab=score`);
+  await page.getByRole('button', { name: '評估這個檢查點' }).click();
+  await page.getByText('雙腳離地').waitFor();
+  await page.getByText('3.1 公分').waitFor();
+  assert.equal(await page.getByRole('combobox', { name: '任務' }).count(), 0);
+  assert.equal(await page.getByRole('link', { name: '從這裡接續' }).count(), 0);
+  await page.getByRole('button', { name: '成功的一隻' }).click();
+  await page.getByRole('slider', { name: '播放位置' }).fill('37');
+  await shot('skill');
+  await page.getByRole('button', { name: '即時操控' }).click();
+  await page.getByRole('button', { name: '從頭再做一次' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: '前進' }).count(), 0);
+  await shot('skill-live');
+  await page.getByRole('button', { name: '結束操控' }).click();
+  await page.locator('iframe').waitFor({ state: 'detached' });
+  // The rest counts the runs.
+  rmSync(join(isaac, 'logs/rsl_rl/fake_hop'), { recursive: true });
+
   await page.goto(`${URL}/runs`);
-  await page.getByText('0.04 m/s／2%').first().waitFor();
+  await page.getByText('速度誤差 0.04 m/s，跌倒 2%').first().waitFor();
   await page.getByRole('checkbox', { name: /slow_airtime/ }).check();
   await page.getByRole('checkbox', { name: /baseline_smoke/ }).check();
   await page.getByRole('link', { name: '比較 2 筆' }).click();

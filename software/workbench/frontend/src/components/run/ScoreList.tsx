@@ -3,7 +3,7 @@ import { IconPlayerPlayFilled } from '@tabler/icons-react';
 
 import type { Schemas } from '../../api/client';
 import { formatPercent } from '../../lib/metrics';
-import { pushName, type ScoreResult, SIDES, WALKS } from '../../lib/tests';
+import { isWalking, pushName, type ScoreResult, SIDES, skillMetrics, sortTests, testTitle, WALKS } from '../../lib/tests';
 import { formatTime } from '../../lib/time';
 import type { Recording } from './RunWorkspace';
 
@@ -39,10 +39,16 @@ export function ScoreList(props: {
       )}
       {!score && (
         <Text c="dimmed" size="sm">
-          這個檢查點還沒有評估。評估會測試走路和被推的反應，並錄下動作，通常不到一分鐘。
+          這個檢查點還沒有評估。
+          {recording.task && !isWalking(recording.task)
+            ? '評估會讓 256 隻機器人各做一次這個動作，並錄下來。'
+            : '評估會測試走路和被推的反應，並錄下動作，通常不到一分鐘。'}
         </Text>
       )}
-      {score?.result && score.summary && (
+      {score?.result?.skill && (
+        <SkillResults {...props} skill={score.result.skill} motions={score.motions} />
+      )}
+      {score?.result && score.summary && !score.result.skill && (
         <Results {...props} result={score.result} summary={score.summary} motions={score.motions} />
       )}
       {!busy && (
@@ -55,7 +61,15 @@ export function ScoreList(props: {
           {score ? '重新評估' : '評估這個檢查點'}
         </Button>
       )}
-      {score?.result && (
+      {score?.result?.skill && (
+        <Text size="xs" c="dimmed">
+          {formatTime(score.created_at)} 評估，{score.result.robots_per_test} 隻機器人各做一次，
+          {score.result.seconds} 秒，在訓練用的環境裡，但不會推它。高度、速度和時間是中位數。
+          {score.result.skill.kind === 'flip' && '機器人是由一塊會彈起的平台拋上去的，不是自己跳起來。'}
+          這是模擬，不代表真機。
+        </Text>
+      )}
+      {score?.result && !score.result.skill && (
         <Text size="xs" c="dimmed">
           {formatTime(score.created_at)} 評估，每項 {score.result.robots_per_test} 隻、
           {score.result.seconds} 秒。播放的是其中表現最差的一隻。同一個檢查點重測，
@@ -63,6 +77,40 @@ export function ScoreList(props: {
         </Text>
       )}
     </Stack>
+  );
+}
+
+function SkillResults(props: {
+  skill: NonNullable<ScoreResult['skill']>;
+  motions: string[];
+  test: string | null;
+  onTest: (name: string) => void;
+}) {
+  const { skill, motions, test, onTest } = props;
+  return (
+    <>
+      <Tile label="成功的比例" value={formatPercent(skill.success_rate)} />
+      <SimpleGrid cols={2} spacing="xs">
+        {skillMetrics(skill.metrics).map(({ title, value }) => (
+          <Tile key={title} label={title} value={value} />
+        ))}
+      </SimpleGrid>
+      <div>
+        <Heading title="錄下的動作" note="點一項就播放" />
+        {sortTests(motions).map((name) => (
+          <button
+            key={name}
+            type="button"
+            className="run-row run-test"
+            aria-pressed={name === test}
+            onClick={() => onTest(name)}
+          >
+            <IconPlayerPlayFilled size={12} />
+            <span>{testTitle(name)}</span>
+          </button>
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -80,8 +128,8 @@ function Results(props: {
       <SimpleGrid cols={2} spacing="xs">
         <Tile label="平均速度誤差" value={`${number(summary.speed_error)} m/s`} />
         <Tile label="平均轉向誤差" value={`${number(summary.turn_error)} rad/s`} />
-        <Tile label="走路時跌倒" value={formatPercent(summary.walk_fall_rate)} />
-        <Tile label="被推後沒有跌倒" value={formatPercent(1 - summary.push_fall_rate)} />
+        <Tile label="走路時跌倒" value={formatPercent(summary.walk_fall_rate!)} />
+        <Tile label="被推後沒有跌倒" value={formatPercent(1 - summary.push_fall_rate!)} />
       </SimpleGrid>
       <div>
         <Heading title="有沒有照指令走" note={motions.length > 0 ? '點一項就播放' : undefined} />

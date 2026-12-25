@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta
 
 import pytest
@@ -14,6 +15,7 @@ from fastapi.testclient import TestClient
 from workbench.app import create_app
 from workbench.runs import RunLibrary
 from workbench.snapshots import SnapshotStore
+from workbench.viewer import LOCAL_ONLY
 
 PACKAGE = "src/microduck_hd1910_isaaclab"
 SKILL = "Replica-Hop-Flat-MicroDuck-HD1910FT"
@@ -217,3 +219,37 @@ def test_isaaclab_run_is_saved_from_the_path_of_its_process(config, checkouts):
     shutil.rmtree(source)
     snapshot = store.get(run_id)
     assert f"microduck_hd1910_isaaclab/{PACKAGE}/hop_mdp.py" in {f.name for f in snapshot.files}
+
+
+def score(client, config, run_id, task) -> tuple[dict, str]:
+    body = {"checkpoint": {"run_id": run_id, "file": "model_5.pt"}, "task": task}
+    assert client.post("/api/scores", json=body).status_code == 201
+    deadline = time.monotonic() + 15
+    while (found := client.get("/api/scores").json()[0])["status"] in ("queued", "running"):
+        assert time.monotonic() < deadline
+        time.sleep(0.1)
+    log = config.server.state_dir / "scores" / run_id / "model_5" / "output.log"
+    return found, log.read_text()
+
+
+def test_skill_is_tested_with_the_code_of_its_checkout(config, checkouts, client):
+    _, skills = checkouts
+    isaac, mjlab = isaac_run(config, 4000), mjlab_run(checkouts, 4000)
+    for root, run_id in ((config.engines.isaaclab.root, isaac), (skills / "training", mjlab)):
+        (next(root.glob(f"logs/rsl_rl/*/{run_id.split('~')[2]}")) / "model_5.pt").write_bytes(b"x")
+    found, log = score(client, config, isaac, SKILL)
+    assert found["summary"]["success_rate"] == 0.98 and found["summary"]["walk_fall_rate"] is None
+    assert found["motions"] == ["failure", "success"]
+    source = skills / "training-isaaclab/src"
+    assert f"path {source} in {config.engines.isaaclab.root}" in log
+    found, log = score(client, config, mjlab, "Mjlab-Hop-Flat-MicroDuck-HD1910FT")
+    assert found["status"] == "completed" and f"in {skills / 'training'}" in log
+
+    # The jump is not a task of any other run.
+    body = {"checkpoint": {"run_id": isaac, "file": "model_5.pt"}, "task": f"{SKILL}-other"}
+    assert client.post("/api/scores", json=body).status_code == 422
+
+    view = client.post("/api/viewer", json={"checkpoint": body["checkpoint"], "task": SKILL})
+    assert view.status_code == 201
+    spec = json.loads((config.server.state_dir / "viewer" / "spec.json").read_text())
+    assert spec["env"]["PYTHONPATH"].split(os.pathsep) == [str(LOCAL_ONLY), str(source)]

@@ -6,6 +6,7 @@ obeys the messages and writes the files of ``isaac/arena.py``.
 
 import asyncio
 import json
+import math
 import os
 import socket
 import sys
@@ -48,6 +49,19 @@ SCORE = {
 }
 
 
+# A robot that jumps instead of walking.
+SKILL = SCORE | {
+    "robots_per_test": 256,
+    "seconds": 3.0,
+    "walks": [],
+    "pushes": [],
+    "skill": {
+        "kind": "hop",
+        "success_rate": 0.98,
+        "metrics": {"flew": 1.0, "landed": 0.98, "standing": 0.98, "height_cm": 3.1},
+    },
+}
+
 BODIES = ["trunk_base", "neck", "jaw_soft", "leg", "leg_2", "ankle_left", "ankle_right"]
 
 
@@ -82,6 +96,32 @@ def write_motions(folder: Path) -> None:
         (folder / f"{name}.json").write_text(json.dumps(motion))
 
 
+def write_jump(folder: Path) -> None:
+    folder.mkdir(parents=True)
+    poses, balls = [], []
+    for frame in range(75):
+        up = 0.4 * math.sin(math.pi * frame / 74)
+        heights = (0.12, 0.18, 0.24, 0.07, 0.07, 0.02, 0.02)
+        poses.append([v for z in heights for v in (0, 0, z + up, 0, 0, 0, 1)])
+        balls.append([0.08 + 0.01 * frame, 0, 0.035, 0, 0, 0, 1])
+    for name in ("success", "failure"):
+        motion = {
+            "test": name,
+            "fps": 25.0,
+            "command": [0, 0, 0],
+            "push": None,
+            "fell_at": None,
+            "bodies": BODIES,
+            "poses": poses,
+            "things": [{"name": "ball", "shape": "ball", "size": [0.035]}],
+            "thing_poses": balls,
+            "velocity": [[0, 0, 0]] * len(poses),
+            "terms": ["track_lin_vel"],
+            "rewards": [[0.9]] * len(poses),
+        }
+        (folder / f"{name}.json").write_text(json.dumps(motion))
+
+
 def option(name: str) -> str | None:
     return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else None
 
@@ -107,7 +147,13 @@ async def robot(control: str, status: str):
     receiver = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
     receiver.bind(control)
     receiver.setblocking(False)
-    state = {"auto": True, "command": [0.3, 0, 0], "falls": 0, "real_time_factor": 1.0}
+    state = {
+        "walks": "-Hop-" not in option("--task"),
+        "auto": True,
+        "command": [0.3, 0, 0],
+        "falls": 0,
+        "real_time_factor": 1.0,
+    }
     while True:
         try:
             message = json.loads(receiver.recv(4096))
@@ -142,8 +188,10 @@ async def main():
         raise SystemExit("cannot load this checkpoint")
     if "--motions" in sys.argv:
         await asyncio.sleep(0.5)
-        write_motions(Path(option("--motions")))
-        Path(option("--output")).write_text(json.dumps(SCORE))
+        print("path", os.environ.get("PYTHONPATH"), "in", os.getcwd(), flush=True)
+        skill = "-Hop-" in option("--task")
+        (write_jump if skill else write_motions)(Path(option("--motions")))
+        Path(option("--output")).write_text(json.dumps(SKILL if skill else SCORE))
         return
     port = int(os.environ["_VISER_PORT_OVERRIDE"])
     async with serve(echo, "0.0.0.0", port, process_request=page, subprotocols=["viser-v1"]):

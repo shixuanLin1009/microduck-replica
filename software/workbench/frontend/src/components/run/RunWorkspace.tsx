@@ -31,7 +31,7 @@ import { jointsOf } from '../../lib/anatomy';
 import { scoreMotion } from '../../lib/motion';
 import { Playback } from '../../lib/playback';
 import { taskCode, taskTitle, UNKNOWN, worldText } from '../../lib/runs';
-import { sortTests } from '../../lib/tests';
+import { isWalking, sortTests } from '../../lib/tests';
 import { formatTime } from '../../lib/time';
 import { FrameworkBadge, Loaded, PhysicsBadge, showError, SimulatorBadge } from '../common';
 import { RunCharts } from '../RunCharts';
@@ -61,6 +61,8 @@ export interface Recording {
   starting: boolean;
   tasks: string[];
   task: string | null;
+  /** Whether a new training can use this task. Skills may only exist in another checkout. */
+  trainable: boolean;
   /** Only for a run that does not say which task it is. */
   setTask: ((task: string | null) => void) | undefined;
 }
@@ -96,7 +98,7 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
   const checkpoint =
     checkpoints.find((c) => c.file === wanted) ?? recorded ?? checkpoints[0] ?? null;
   const iteration = checkpoint?.iteration ?? 0;
-  const recording = useRecording(summary, checkpoint?.file ?? null, own, recipe.data?.task);
+  const recording = useRecording(summary, checkpoint?.file ?? null, own, recipe.data?.task, recipe.data?.task_guessed ?? false);
 
   const tests = sortTests(recording.score?.motions ?? []);
   const wantedTest = search.get('test') ?? 'forward_fast';
@@ -246,6 +248,7 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
         live={live}
         onLive={setLive}
         task={recording.task}
+        trainable={recording.trainable}
         phone={phone ?? false}
       />
       {live ? (
@@ -271,7 +274,7 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
             if (id !== picked) pick(id);
           }}
           onHover={setHovered}
-          showCommand={tab.id === 'score'}
+          showCommand={tab.id === 'score' && isWalking(recording.task ?? 'Any-Velocity')}
           recording={checkpoint ? recording : null}
         />
       )}
@@ -326,16 +329,17 @@ function useRecording(
   file: string | null,
   scores: Score[],
   guess: string | null | undefined,
+  guessed: boolean,
 ): Recording {
   const engines = useEngines();
   const add = useAddScore();
   const [chosen, setTask] = useState<string | null>(null);
   const tasks = engines.data?.find((e) => e.id === run.engine)?.tasks ?? [];
-  // mjlab does not record the task of a run that was started in a terminal, but a test does.
-  const known = [run.task, ...scores.map((s) => s.settings.task)].find(
-    (name) => name && tasks.includes(name),
-  );
-  const task = known ?? chosen ?? tasks.find((name) => name === guess) ?? null;
+  // mjlab does not record the task of a run that was started in a terminal, but the code that
+  // trained it tells, and so does a test.
+  const known = run.task ?? (guessed ? null : guess) ?? scores[0]?.settings.task;
+  const task = known ?? chosen ?? guess ?? null;
+  const choices = guess && !tasks.includes(guess) ? [guess, ...tasks] : tasks;
   const score = scores.find((s) => s.settings.checkpoint.file === file);
   const start = () =>
     add.mutate(
@@ -347,8 +351,9 @@ function useRecording(
     busy: score?.status === 'queued' || score?.status === 'running',
     start: file && task ? start : undefined,
     starting: add.isPending,
-    tasks,
+    tasks: choices,
     task,
+    trainable: task !== null && tasks.includes(task),
     setTask: known ? undefined : setTask,
   };
 }
@@ -362,6 +367,7 @@ function HeaderBar(props: {
   live: boolean;
   onLive: (live: boolean) => void;
   task: string | null;
+  trainable: boolean;
   phone: boolean;
 }) {
   const { summary, checkpoints, checkpoint, scores, live, onLive, task, phone } = props;
@@ -398,7 +404,7 @@ function HeaderBar(props: {
     ? '還沒有檢查點'
     : !task
       ? '請先在「評估」選擇任務'
-      : `開啟模擬，可以叫它走、推它、丟球。${other ? '會關掉目前打開的另一個模擬。' : ''}`;
+      : `${isWalking(task) ? '開啟模擬，可以叫它走、推它、丟球。' : '開啟模擬，看它重複做這個動作。'}${other ? '會關掉目前打開的另一個模擬。' : ''}`;
 
   return createPortal(
     <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
@@ -467,7 +473,7 @@ function HeaderBar(props: {
         />
       )}
       <span style={{ flex: 1 }} />
-      {checkpoint && (
+      {checkpoint && props.trainable && (
         <Button
           component={Link}
           to={`/new?${new URLSearchParams({ run: summary.id, checkpoint: checkpoint.file })}`}

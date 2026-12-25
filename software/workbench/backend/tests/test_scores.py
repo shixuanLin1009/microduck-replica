@@ -23,7 +23,7 @@ def test_finished_training_is_tested(client, config):
     }
     assert score["summary"]["walk_fall_rate"] == 0.125 / 8
     assert score["summary"]["push_fall_rate"] == 0.25
-    assert len(score["result"]["pushes"]) == 12
+    assert len(score["result"]["pushes"]) == 12 and score["summary"]["success_rate"] is None
     # Nothing is written into the training folder.
     run = config.engines.isaaclab.log_root.joinpath(*run_id.split("~")[1:])
     assert not list(run.rglob("result.json"))

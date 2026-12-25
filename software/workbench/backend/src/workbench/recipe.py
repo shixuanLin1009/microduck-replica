@@ -19,7 +19,7 @@ from pydantic import BaseModel, JsonValue
 from .config import Config
 from .engines import EngineId, SettingsError, build_dump_command, engine_config, engine_problem
 from .launcher import ANSI, job_environment
-from .runs import RunLibrary, read_yaml
+from .runs import RunLibrary, read_yaml, recorded_task
 from .snapshots import SnapshotStore, read_texts
 from .sources import (
     MAX_FILE_BYTES,
@@ -401,6 +401,23 @@ class Recipes:
         saved = self._snapshots.files(run_id)
         files, texts = saved or self._live(run_id.split("~")[0], run_id)
         return saved is not None, files, texts, self._index(self._key(texts), files, texts)
+
+    def setup(self, run_id: str, task: str) -> tuple[Config, tuple[Path, ...]]:
+        """What it takes to run a policy with the code that it was trained with: the settings for
+        that checkout, and folders to put on PYTHONPATH. Also allows the run's own task, which may
+        not be one that can be trained from here."""
+        engine: EngineId = run_id.split("~")[0]
+        origin = self._snapshots.origin(run_id)
+        engine_settings = origin.config
+        if task not in engine_settings.tasks and task == self._own_task(run_id):
+            allowed = [*engine_settings.tasks, task]
+            engine_settings = engine_settings.model_copy(update={"tasks": allowed})
+        engines = self._config.engines.model_copy(update={engine: engine_settings})
+        return self._config.model_copy(update={"engines": engines}), origin.first
+
+    def _own_task(self, run_id: str) -> str | None:
+        recorded = recorded_task(self._runs.path(run_id))
+        return recorded or self._guess(run_id, self._code(run_id)[3])[0]
 
     def _guess(self, run_id: str, index: CodeIndex) -> tuple[str | None, bool]:
         # The configured folder can be a link with another name than the code gave it.

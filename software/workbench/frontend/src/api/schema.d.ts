@@ -819,6 +819,16 @@ export interface components {
             bodies: string[];
             /** Poses */
             poses: number[][];
+            /**
+             * Things
+             * @default []
+             */
+            things: components["schemas"]["Thing"][];
+            /**
+             * Thing Poses
+             * @default []
+             */
+            thing_poses: number[][];
             /** Velocity */
             velocity: [
                 number,
@@ -1014,6 +1024,11 @@ export interface components {
         RobotStatus: {
             /** Checkpoint */
             checkpoint: string;
+            /**
+             * Walks
+             * @default true
+             */
+            walks: boolean;
             /** Auto */
             auto: boolean;
             /** Command */
@@ -1117,6 +1132,7 @@ export interface components {
             walks: components["schemas"]["WalkResult"][];
             /** Pushes */
             pushes: components["schemas"]["PushResult"][];
+            skill?: components["schemas"]["SkillResult"] | null;
         };
         /** ScoreSettings */
         ScoreSettings: {
@@ -1131,9 +1147,11 @@ export interface components {
             /** Turn Error */
             turn_error: number | null;
             /** Walk Fall Rate */
-            walk_fall_rate: number;
+            walk_fall_rate: number | null;
             /** Push Fall Rate */
-            push_fall_rate: number;
+            push_fall_rate: number | null;
+            /** Success Rate */
+            success_rate: number | null;
         };
         /** ScoreView */
         ScoreView: {
@@ -1215,6 +1233,20 @@ export interface components {
             text: string;
             /** Sets Weight */
             sets_weight: boolean;
+        };
+        /** SkillResult */
+        SkillResult: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "standup" | "kick" | "hop" | "flip" | "dance" | "other";
+            /** Success Rate */
+            success_rate: number;
+            /** Metrics */
+            metrics: {
+                [key: string]: number;
+            };
         };
         /** Snapshot */
         Snapshot: {
@@ -1305,6 +1337,21 @@ export interface components {
             code: components["schemas"]["CodeRef"] | null;
             /** Settings */
             settings: components["schemas"]["SettingRef"][];
+        };
+        /**
+         * Thing
+         * @description An object that a skill needs, such as the ball to kick.
+         */
+        Thing: {
+            /** Name */
+            name: string;
+            /**
+             * Shape
+             * @enum {string}
+             */
+            shape: "ball" | "box";
+            /** Size */
+            size: number[];
         };
         /** Throw */
         Throw: {

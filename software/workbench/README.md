@@ -4,8 +4,8 @@ A web page for training and 3D work on your own PC. It never talks to a robot or
 
 - **Train:** start, queue and stop Isaac Lab and mjlab runs, watch curves and logs, compare runs, and continue from a checkpoint. Runs started from a terminal are listed too.
 - **See a run:** click a run to see its robot walk in 3D, with tests, curves, training logic, code and settings beside it. Rewards and penalties are pinned to the part of the robot they measure, with the reward of each moment.
-- **Steer:** **即時操控** opens the simulation of a checkpoint, and a training shows its newest one. For Isaac Lab runs you can tell the robot where to walk, push it and throw balls at it.
-- **Test:** every finished training is tested: does it follow walking commands, and does it stay up when pushed. Click a test to play what happened.
+- **Steer:** **即時操控** opens the simulation of a checkpoint, and a training shows its newest one. For Isaac Lab runs you can tell the robot where to walk, push it and throw balls at it. A run of another skill repeats its skill instead.
+- **Test:** every finished training is tested: does it follow walking commands, and does it stay up when pushed. Skills such as the hop or the kick have a test of their own. Click a test to play what happened.
 - **Understand:** the 訓練邏輯 page lists every reward and penalty of the running training or of the code on disk, with its real share of the score, its function, and the file and line where you change it.
 - **Simulated world:** the 模擬環境 page lists every parameter of the simulation (motor, friction, voltage, delays, sensor noise, mass, contact, terrain, pushes, physics solver), what each one means, and the file and line where you change it. It also compares the torque of the known motor fits with the data sheet.
 - **Look back:** the code and settings of every training are saved when it starts, and two trainings can be compared.
@@ -97,6 +97,10 @@ The page of a run shows this at the top and under 設定, where the whole simula
 ## The test
 
 The same program, `backend/src/workbench/in_engine/robot_test.py`, runs in Isaac Lab and in mjlab. 320 simulated robots run at the same time for 8 seconds, 16 per test: eight walking commands, and twelve pushes (1, 2 and 3 N for 0.2 seconds, from four sides) while walking forward at 0.2 m/s. The speed error compares each robot's mean velocity after the first second with its command. Results and recordings (about 3 MB per checkpoint) are kept in the workbench's state folder. Testing a checkpoint again gives slightly different falls, so do not read much into a difference of one or two robots. The results describe the simulation, not the real robot.
+
+Runs of other skills (`backend/src/workbench/in_engine/skill_test.py`) are tested on the skill instead: 256 robots do it once in the training's environment, without the random pushes. The second part of the task name tells the skill: hop, flips, kicks, dance and standing up. Other tasks only get "still standing at the end". The page shows the share that succeeded, what each part of the skill reached, and recordings of one robot that succeeded and one that failed, or one per starting position for standing up. The ball and the plate that throws the robot up for a flip are drawn too.
+
+The test and the live view run the code of the checkout that the run was trained from, so a skill that only exists in another git worktree works without adding its task to `workbench.toml`. For a finished Isaac Lab run that is the best matching checkout, as described under "Rewards, penalties and saved code".
 
 ## Open it from another computer
 

@@ -4,6 +4,7 @@ Isaac Lab runs use the workbench's own program (``isaac/arena.py``), which also 
 mjlab runs use mjlab's play program, which has its own controls in the picture.
 """
 
+import os
 import socket
 import threading
 import time
@@ -13,7 +14,6 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .config import Config
 from .engines import (
     CheckpointRef,
     SettingsError,
@@ -24,6 +24,7 @@ from .engines import (
     viser_problem,
 )
 from .launcher import STOP_TIMEOUT_S, Launcher, log_tail, write_spec
+from .recipe import Recipes
 from .runs import RunLibrary
 
 LOCAL_ONLY = Path(__file__).with_name("local_only")
@@ -88,6 +89,8 @@ Command = Annotated[Walk | AutoWalk | Push | Throw | Reset | Camera, Field(discr
 
 class RobotStatus(BaseModel):
     checkpoint: str
+    # False for other skills, such as a jump, which take no walking commands.
+    walks: bool = True
     auto: bool
     # Forward and left [m/s], turn [rad/s]; the velocity is smoothed over about half a second.
     command: tuple[float, float, float]
@@ -136,11 +139,11 @@ def _free_port() -> int:
 class Viewer:
     """At most one viewer is open. It runs beside the job queue, not in it."""
 
-    def __init__(self, config: Config, runs: RunLibrary, launcher: Launcher):
-        self._config = config
+    def __init__(self, runs: RunLibrary, recipes: Recipes, launcher: Launcher, state_dir: Path):
+        self._recipes = recipes
         self._runs = runs
         self._launcher = launcher
-        self._dir = config.server.state_dir / "viewer"
+        self._dir = state_dir / "viewer"
         self._dir.mkdir(parents=True, exist_ok=True)
         self._state_file = self._dir / "state.json"
         self._lock = threading.Lock()
@@ -210,12 +213,13 @@ class Viewer:
     def open(self, settings: ViewerSettings) -> ViewerView:
         checkpoint = self._runs.checkpoint(settings.checkpoint)
         engine = settings.checkpoint.run_id.split("~")[0]
+        config, first = self._recipes.setup(settings.checkpoint.run_id, settings.task)
         command = build_play_command(
-            self._config, engine, settings.task, checkpoint, settings.follow, self._dir
+            config, engine, settings.task, checkpoint, settings.follow, self._dir
         )
-        if problem := engine_problem(self._config, engine):
+        if problem := engine_problem(config, engine):
             raise SettingsError(problem)
-        if problem := viser_problem(self._config, engine):
+        if problem := viser_problem(config, engine):
             raise SettingsError(problem)
         with self._lock:
             self._close()
@@ -225,11 +229,11 @@ class Viewer:
             write_spec(
                 self._dir,
                 command,
-                engine_config(self._config, engine).root,
+                engine_config(config, engine).root,
                 # Viser takes its port from this variable, whichever engine starts it.
                 {
                     "_VISER_PORT_OVERRIDE": str(port),
-                    "PYTHONPATH": str(LOCAL_ONLY),
+                    "PYTHONPATH": os.pathsep.join(map(str, (LOCAL_ONLY, *first))),
                     **run_environment(checkpoint.parent),
                 },
             )

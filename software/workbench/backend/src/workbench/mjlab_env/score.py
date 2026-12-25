@@ -1,4 +1,5 @@
-"""Tests a MicroDuck walking policy in mjlab and records it; see ``in_engine/robot_test.py``.
+"""Tests a MicroDuck policy in mjlab and records it; see ``robot_test.py`` for walking policies and
+``skill_test.py`` for other skills, both in ``in_engine``.
 
 The workbench runs this file inside mjlab's own Python environment, so it must not import anything
 from the workbench:
@@ -22,6 +23,7 @@ from mjlab.utils.torch import configure_torch_backends
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "in_engine"))
 from robot_test import NUM_ENVS, measure_all, run_tests, without_weights
+from skill_test import ROBOTS, prepare_skill, run_skill, skill_of
 
 # Where a push comes from, as a unit vector in the robot's heading frame.
 SIDES = {
@@ -40,9 +42,7 @@ class TestedRobot:
         self.device = self.env.device
         self.bodies = list(self.asset.body_names)
         self.trunk = self.asset.find_bodies("trunk_base")[0]
-        manager = self.env.reward_manager
-        self.terms = list(manager.active_terms)
-        self.weights = [manager.get_term_cfg(name).weight for name in self.terms]
+        self.terms = list(self.env.reward_manager.active_terms)
 
     def set_command(self, target: torch.Tensor) -> None:
         """Replace the random commands. The policy and the rewards read the same tensor."""
@@ -79,7 +79,27 @@ class TestedRobot:
         return torch.cat((position, data.body_link_quat_w[..., [1, 2, 3, 0]]), dim=-1)
 
     def rewards(self) -> torch.Tensor:
-        return without_weights(self.env.reward_manager._step_reward, self.weights)
+        manager = self.env.reward_manager
+        weights = [manager.get_term_cfg(name).weight for name in self.terms]
+        return without_weights(manager._step_reward, weights)
+
+    # For skills.
+
+    def air_time(self) -> torch.Tensor:
+        sensor = self.env.scene.sensors["feet_ground_contact"]
+        return sensor.data.current_air_time[:, :2].min(dim=1).values
+
+    def turned(self) -> torch.Tensor:
+        return self.env._backflip_max
+
+    def thing(self, name: str) -> torch.Tensor | None:
+        try:
+            data = self.env.scene[name].data
+        except KeyError:
+            return None
+        position = data.root_link_pos_w - self.env.scene.env_origins
+        rotation = data.root_link_quat_w[:, [1, 2, 3, 0]]
+        return torch.cat((position, rotation, data.root_link_lin_vel_w), dim=1)
 
 
 def main() -> None:
@@ -91,18 +111,23 @@ def main() -> None:
 
     configure_torch_backends()
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
-    env_cfg = load_env_cfg(args.task, play=True)
+    skill = skill_of(args.task)
+    env_cfg = load_env_cfg(args.task, play=skill is None)
     agent_cfg = load_rl_cfg(args.task)
-    env_cfg.scene.num_envs = NUM_ENVS
     env_cfg.seed = agent_cfg.seed
-    # Curricula count steps, so they would change the weights and commands during the test.
-    env_cfg.curriculum = {}
+    if skill:
+        env_cfg.scene.num_envs = ROBOTS
+        prepare_skill(env_cfg, skill[0], repeat=False)
+    else:
+        env_cfg.scene.num_envs = NUM_ENVS
+        # Curricula count steps, so they would change the weights and commands during the test.
+        env_cfg.curriculum = {}
+        env_cfg.terminations.pop("time_out", None)
+        env_cfg.events.pop("push_robot", None)
+        for name in ("head_pose", "body_pose"):
+            if term := env_cfg.commands.get(name):
+                term.ranges = tuple((0.0, 0.0) for _ in term.ranges)
     measure_all(env_cfg.rewards.values())
-    env_cfg.terminations.pop("time_out", None)
-    env_cfg.events.pop("push_robot", None)
-    for name in ("head_pose", "body_pose"):
-        if term := env_cfg.commands.get(name):
-            term.ranges = tuple((0.0, 0.0) for _ in term.ranges)
 
     env = ManagerBasedRlEnv(cfg=env_cfg, device=device)
     env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
@@ -111,7 +136,11 @@ def main() -> None:
     runner.load(str(args.checkpoint), load_cfg={"actor": True}, strict=True, map_location=device)
     with torch.inference_mode():
         policy = runner.get_inference_policy(device=device)
-        result = run_tests(env, policy, TestedRobot(env), args.motions)
+        robot = TestedRobot(env)
+        if skill:
+            result = run_skill(env, policy, robot, args.motions, *skill)
+        else:
+            result = run_tests(env, policy, robot, args.motions)
     env.close()
     temporary = args.output.with_suffix(".tmp")
     temporary.write_text(json.dumps(result), encoding="utf-8")

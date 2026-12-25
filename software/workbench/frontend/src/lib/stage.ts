@@ -7,6 +7,8 @@ import { FEET, type Hint, type Place, TRUNK } from './anatomy';
 import { tilt } from './motion';
 import type { Playback } from './playback';
 
+/** The camera goes up with a trunk above this height [m]. */
+const RISES_AT = 0.18;
 const ROBOT_URL = '/api/robot.glb';
 const HOME = {
   eye: new THREE.Vector3(0.62, 0.5, 0.3),
@@ -110,6 +112,8 @@ export class Stage {
   private hints: ReturnType<typeof makeHints>;
   private motion: Motion | null = null;
   private playback: Playback | null = null;
+  /** Objects of a skill, such as the ball to kick. */
+  private things: THREE.Mesh[] = [];
   private pins: Pin[] = [];
   private jointMarks: JointMark[] = [];
   private rows = new Map<string, { middle: number; inView: boolean }>();
@@ -212,6 +216,20 @@ export class Stage {
   setMotion(motion: Motion | null, playback: Playback | null) {
     this.motion = motion;
     this.playback = playback;
+    for (const thing of this.things) {
+      this.world.remove(thing);
+      thing.geometry.dispose();
+      (thing.material as THREE.Material).dispose();
+    }
+    this.things = (motion?.things ?? []).map(({ shape, size }) => {
+      const thing = new THREE.Mesh(
+        shape === 'ball' ? new THREE.SphereGeometry(size[0], 32, 16) : new THREE.BoxGeometry(...size),
+        new THREE.MeshStandardMaterial({ color: shape === 'ball' ? 0xf59f00 : 0x868e96, roughness: 0.6 }),
+      );
+      thing.castShadow = true;
+      this.world.add(thing);
+      return thing;
+    });
     const trunk = motion?.bodies.indexOf(TRUNK) ?? -1;
     this.startYaw = trunk < 0 ? 0 : heading(turn.fromArray(motion!.poses[0]!, trunk * 7 + 3)) ?? 0;
   }
@@ -298,13 +316,16 @@ export class Stage {
       const a = motion.poses[now]!;
       const b = motion.poses[Math.min(now + 1, motion.poses.length - 1)]!;
       const share = Math.min(1, playback.position - now);
+      const place = (object: THREE.Object3D, a: number[], b: number[], at: number) => {
+        object.position.fromArray(a, at).lerp(next.fromArray(b, at), share);
+        object.quaternion.fromArray(a, at + 3).slerp(turn.fromArray(b, at + 3), share);
+      };
       motion.bodies.forEach((name, i) => {
         const body = this.bodies.get(name);
-        if (!body) return;
-        const at = i * 7;
-        body.position.fromArray(a, at).lerp(next.fromArray(b, at), share);
-        body.quaternion.fromArray(a, at + 3).slerp(turn.fromArray(b, at + 3), share);
+        if (body) place(body, a, b, i * 7);
       });
+      const [from, to] = [now, Math.min(now + 1, motion.poses.length - 1)].map((f) => motion.thing_poses?.[f]);
+      this.things.forEach((thing, i) => from && to && place(thing, from, to, i * 7));
     }
     const trunk = this.bodies.get(TRUNK);
     if (!trunk) return;
@@ -312,8 +333,10 @@ export class Stage {
     this.yaw = heading(trunk.quaternion) ?? this.yaw;
     this.world.rotation.z = -this.startYaw;
     this.world.position
-      .set(-trunk.position.x, -trunk.position.y, 0)
+      // It stays in the picture when it is thrown up for a flip.
+      .set(-trunk.position.x, -trunk.position.y, Math.min(0, RISES_AT - trunk.position.z))
       .applyEuler(this.world.rotation);
+    this.floor.position.z = this.world.position.z;
     this.world.updateMatrix();
   }
 

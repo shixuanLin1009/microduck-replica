@@ -1,10 +1,11 @@
-"""Fixed walking and push tests of a checkpoint, run one at a time, with a recording of each.
+"""Fixed tests of a checkpoint (walking and pushes, or the skill it was trained for), run one at a time, with a recording of each.
 
 They run beside the job queue: a test takes about a minute, and the next training may already use
 the GPU. Results stay in the workbench's own state folder, not in the training folder.
 """
 
 import logging
+import os
 import shutil
 import threading
 from datetime import UTC, datetime
@@ -14,7 +15,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from .config import Config
 from .engines import (
     CheckpointRef,
     EngineId,
@@ -26,6 +26,7 @@ from .engines import (
     run_environment,
 )
 from .launcher import Launcher, log_tail, write_spec
+from .recipe import Recipes
 from .runs import RunLibrary
 
 log = logging.getLogger(__name__)
@@ -55,12 +56,22 @@ class PushResult(BaseModel):
     fall_rate: float
 
 
+class SkillResult(BaseModel):
+    kind: Literal["standup", "kick", "hop", "flip", "dance", "other"]
+    # Share of the robots that did the whole skill and then stood.
+    success_rate: float
+    # Shares of the robots, and medians such as the height of a jump, by name.
+    metrics: dict[str, float]
+
+
 class ScoreResult(BaseModel):
     robots_per_test: int
     seconds: float
     push_seconds: float
     walks: list[WalkResult]
     pushes: list[PushResult]
+    # For a skill other than walking, which has no walking and push tests.
+    skill: SkillResult | None = None
 
 
 class RecordedPush(BaseModel):
@@ -68,6 +79,15 @@ class RecordedPush(BaseModel):
     force: float  # N
     start: float  # s
     seconds: float
+
+
+class Thing(BaseModel):
+    """An object that a skill needs, such as the ball to kick."""
+
+    name: str
+    shape: Literal["ball", "box"]
+    # Radius, or the length of each side [m].
+    size: list[float]
 
 
 class Motion(BaseModel):
@@ -82,6 +102,9 @@ class Motion(BaseModel):
     bodies: list[str]
     # Position [m] and quaternion x, y, z, w of each body, one after the other.
     poses: list[list[float]]
+    things: list[Thing] = []
+    # The same for each thing.
+    thing_poses: list[list[float]] = []
     velocity: list[tuple[float, float, float]]
     terms: list[str]
     # Reward per second of each term before its weight.
@@ -91,8 +114,9 @@ class Motion(BaseModel):
 class ScoreSummary(BaseModel):
     speed_error: float | None
     turn_error: float | None
-    walk_fall_rate: float
-    push_fall_rate: float
+    walk_fall_rate: float | None
+    push_fall_rate: float | None
+    success_rate: float | None
 
 
 class ScoreView(BaseModel):
@@ -122,8 +146,9 @@ def summarize(result: ScoreResult) -> ScoreSummary:
     return ScoreSummary(
         speed_error=mean([walk.speed_error for walk in result.walks]),
         turn_error=mean([walk.turn_error for walk in result.walks]),
-        walk_fall_rate=fmean(walk.fall_rate for walk in result.walks),
-        push_fall_rate=fmean(push.fall_rate for push in result.pushes),
+        walk_fall_rate=mean([walk.fall_rate for walk in result.walks]),
+        push_fall_rate=mean([push.fall_rate for push in result.pushes]),
+        success_rate=result.skill.success_rate if result.skill else None,
     )
 
 
@@ -132,11 +157,11 @@ def _engine(ref: CheckpointRef) -> EngineId:
 
 
 class Scorer:
-    def __init__(self, config: Config, runs: RunLibrary, launcher: Launcher):
-        self._config = config
+    def __init__(self, runs: RunLibrary, recipes: Recipes, launcher: Launcher, state_dir: Path):
+        self._recipes = recipes
         self._runs = runs
         self._launcher = launcher
-        self._root = config.server.state_dir / "scores"
+        self._root = state_dir / "scores"
         self._root.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
 
@@ -167,8 +192,9 @@ class Scorer:
         ref = settings.checkpoint
         self._runs.checkpoint(ref)
         engine = _engine(ref)
-        check_task(self._config, engine, settings.task)
-        if problem := engine_problem(self._config, engine):
+        config, _ = self._recipes.setup(ref.run_id, settings.task)
+        check_task(config, engine, settings.task)
+        if problem := engine_problem(config, engine):
             raise SettingsError(problem)
         folder = self._dir(ref)
         with self._lock:
@@ -206,11 +232,13 @@ class Scorer:
         try:
             checkpoint = self._runs.checkpoint(state.settings.checkpoint)
             engine = _engine(state.settings.checkpoint)
-            command = build_score_command(
-                self._config, engine, state.settings.task, checkpoint, folder
-            )
-            root = engine_config(self._config, engine).root
-            write_spec(folder, command, root, run_environment(checkpoint.parent))
+            task = state.settings.task
+            config, first = self._recipes.setup(state.settings.checkpoint.run_id, task)
+            command = build_score_command(config, engine, task, checkpoint, folder)
+            env = run_environment(checkpoint.parent)
+            if first:
+                env["PYTHONPATH"] = os.pathsep.join(map(str, first))
+            write_spec(folder, command, engine_config(config, engine).root, env)
             state.handle = self._launcher.start("score", folder)
         except (OSError, SettingsError) as error:
             state.error = str(error)

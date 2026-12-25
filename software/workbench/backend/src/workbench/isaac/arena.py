@@ -1,4 +1,4 @@
-"""Plays or scores a MicroDuck walking policy in Isaac Lab.
+"""Plays or scores a MicroDuck policy in Isaac Lab.
 
 The workbench runs this file inside Isaac Lab's own Python environment, so it must not import
 anything from the workbench. Two modes:
@@ -10,6 +10,9 @@ anything from the workbench. Two modes:
 walk, auto, push, throw, reset and camera. With ``--follow`` it switches to each new checkpoint of
 a run that is still training. ``score`` runs the tests of ``robot_test.py`` without a page, and
 writes the result and the recorded motions.
+
+A policy for another skill, such as a jump, gets no walking commands. ``play`` repeats the skill in
+its own training environment, and ``score`` runs ``skill_test.py`` instead.
 """
 
 import argparse
@@ -56,6 +59,7 @@ from isaaclab_tasks.utils import resolve_task_config, setup_preset_cli
 # Python looks for modules beside this file, and what both engines share is one folder up.
 sys.path.append(str(Path(__file__).resolve().parents[1] / "in_engine"))
 from robot_test import NUM_ENVS, measure_all, run_tests, without_weights
+from skill_test import FINAL_STEP, ROBOTS, prepare_skill, run_skill, skill_of
 
 CAMERA_OFFSET = (0.46, -0.38, 0.24)
 CAMERA_TARGET_HEIGHT = 0.14
@@ -146,10 +150,19 @@ def prepare(env_cfg, num_envs: int) -> None:
             term.ranges = tuple((0.0, 0.0) for _ in term.ranges)
 
 
-def prepare_play(env_cfg) -> None:
-    prepare(env_cfg, 1)
-    set_none(env_cfg.terminations, "fell_over")  # let it lie there for a moment instead
-    env_cfg.events.reset_base.params["pose_range"] = {}
+def prepare_play(env_cfg, skill: str | None) -> None:
+    if skill:
+        env_cfg.scene.num_envs = 1
+        prepare_skill(env_cfg, skill, repeat=True)
+        env_cfg.commands.base_velocity.debug_vis = False
+    else:
+        prepare(env_cfg, 1)
+        set_none(env_cfg.terminations, "fell_over")  # let it lie there for a moment instead
+        env_cfg.events.reset_base.params["pose_range"] = {}
+        velocity = env_cfg.commands.base_velocity
+        velocity.marker_pos_offset = (0.0, 0.0, 0.19)
+        for marker in (velocity.goal_vel_visualizer_cfg, velocity.current_vel_visualizer_cfg):
+            marker.markers["arrow"].scale = (0.4, 0.12, 0.12)
     # The walking model only collides at the soles, so balls would fly through the body.
     spawn = env_cfg.scene.robot.spawn
     spawn.usd_path = str(spawn.usd_path).replace("microduck_walk", "microduck_allcollisions")
@@ -173,10 +186,6 @@ def prepare_play(env_cfg) -> None:
                 ),
             )
             setattr(env_cfg.scene, f"ball_{kind}_{j}", ball)
-    velocity = env_cfg.commands.base_velocity
-    velocity.marker_pos_offset = (0.0, 0.0, 0.19)
-    for marker in (velocity.goal_vel_visualizer_cfg, velocity.current_vel_visualizer_cfg):
-        marker.markers["arrow"].scale = (0.4, 0.12, 0.12)
     # ``--viz viser`` has already put the viewer into these settings, so do not replace them.
     (view,) = env_cfg.sim.visualizer_cfgs
     view.eye, view.lookat = CAMERA_OFFSET, (0.0, 0.0, CAMERA_TARGET_HEIGHT)
@@ -202,13 +211,14 @@ def write_json(path: Path, data: dict) -> None:
 class Robot:
     """The parts of the robot that both modes read and push."""
 
-    def __init__(self, env):
+    def __init__(self, env, walks: bool):
         self.env = env.unwrapped
         self.asset = self.env.scene["robot"]
         self.device = self.env.device
         self.trunk = self.asset.find_bodies("trunk_base")[0]
-        self.command = self.env.command_manager.get_term("base_velocity")
-        self.command.target = torch.zeros(self.env.num_envs, 3, device=self.device)
+        if walks:
+            self.command = self.env.command_manager.get_term("base_velocity")
+            self.command.target = torch.zeros(self.env.num_envs, 3, device=self.device)
 
     def velocity(self) -> torch.Tensor:
         """Forward and left speed in the heading frame, and turn rate. Shape (num_envs, 3)."""
@@ -237,11 +247,12 @@ class Robot:
 
 
 class Player:
-    def __init__(self, env, runner, args):
+    def __init__(self, env, runner, args, skill: str | None):
         self.env = env
         self.runner = runner
         self.args = args
-        self.robot = Robot(env)
+        self.skill = skill
+        self.robot = Robot(env, walks=skill is None)
         self.dt = env.unwrapped.step_dt
         self.ranges = env.unwrapped.cfg.commands.base_velocity.ranges
         self.auto = True
@@ -310,6 +321,8 @@ class Player:
                 print(f"Ignored a message: {error}", flush=True)
 
     def _obey(self, message: dict) -> None:
+        if self.skill and message["type"] in ("walk", "auto"):
+            return
         match message["type"]:
             case "walk":
                 self.auto = False
@@ -381,7 +394,7 @@ class Player:
     def _step(self, obs):
         for message in self._messages():
             self._obey(message)
-        if self.auto:
+        if self.auto and not self.skill:
             self._auto_walk()
         obs, _, dones, _ = self.env.step(self.policy(obs))
         self.policy.reset(dones)
@@ -389,12 +402,15 @@ class Player:
             self.push_steps -= 1
             if not self.push_steps:
                 self._release()
-        if bool(self.robot.fallen()[0]):
-            self.falls += self.down_for == 0
+        # Getting up starts on the ground.
+        if self.skill != "standup" and bool(self.robot.fallen()[0]):
+            # A robot in the middle of a flip is upside down for a moment, but has not fallen.
+            self.falls += self.skill != "flip" and self.down_for == 0
             self.down_for += self.dt
         else:
             self.down_for = 0.0
         if self.reset_wanted or self.down_for > SECONDS_DOWN_BEFORE_RESET:
+            self.falls += self.skill == "flip" and not self.reset_wanted
             if self.push_steps:
                 self.push_steps = 0
                 self._release()
@@ -431,8 +447,11 @@ class Player:
                     self.args.status,
                     {
                         "checkpoint": self.checkpoint.name,
+                        "walks": self.skill is None,
                         "auto": self.auto,
-                        "command": self.robot.command.target[0].tolist(),
+                        "command": [0.0] * 3
+                        if self.skill
+                        else self.robot.command.target[0].tolist(),
                         "velocity": self.smooth.tolist(),
                         "falls": self.falls,
                         "real_time_factor": steps * self.dt / max(started - since, self.dt),
@@ -445,10 +464,10 @@ class Player:
 
 
 class TestedRobot(Robot):
-    """What ``robot_test`` needs, see there."""
+    """What ``robot_test`` and ``skill_test`` need, see there."""
 
-    def __init__(self, env):
-        super().__init__(env)
+    def __init__(self, env, walks: bool):
+        super().__init__(env, walks)
         self.num_envs, self.step_dt = self.env.num_envs, self.env.step_dt
         # Isaac Lab renames a body that has the same name as its joint, such as neck_pitch_1.
         joints = set(self.asset.joint_names)
@@ -456,9 +475,7 @@ class TestedRobot(Robot):
             name if (plain := re.sub(r"_\d+$", "", name)) not in joints else plain
             for name in self.asset.body_names
         ]
-        manager = self.env.reward_manager
-        self.terms = list(manager.active_terms)
-        self.weights = [manager.get_term_cfg(name).weight for name in self.terms]
+        self.terms = list(self.env.reward_manager.active_terms)
 
     def set_command(self, target: torch.Tensor) -> None:
         self.command.target[:] = target
@@ -469,7 +486,28 @@ class TestedRobot(Robot):
         return poses
 
     def rewards(self) -> torch.Tensor:
-        return without_weights(self.env.reward_manager._step_reward, self.weights)
+        manager = self.env.reward_manager
+        weights = [manager.get_term_cfg(name).weight for name in self.terms]
+        return without_weights(manager._step_reward, weights)
+
+    # For skills.
+
+    def air_time(self) -> torch.Tensor:
+        feet = self.env.reward_manager.get_term_cfg("hop_landing").params["sensor_cfg"]
+        time_up = self.env.scene.sensors[feet.name].data.current_air_time.torch
+        return time_up[:, feet.body_ids].min(dim=1).values
+
+    def turned(self) -> torch.Tensor:
+        return self.env._microduck_flip.best_turned
+
+    def thing(self, name: str) -> torch.Tensor | None:
+        if name not in self.env.scene.keys():  # noqa: SIM118 (a scene is not a dictionary)
+            return None
+        data = self.env.scene[name].data
+        origins = torch.as_tensor(self.env.scene.env_origins, device=self.device)
+        position = data.root_link_pos_w.torch - origins
+        parts = (position, data.root_link_quat_w.torch, data.root_link_lin_vel_w.torch)
+        return torch.cat(parts, dim=1)
 
 
 def main() -> None:
@@ -481,11 +519,17 @@ def main() -> None:
     checkpoint = newest_checkpoint(args.follow) if args.follow else Path(args.checkpoint)
     if checkpoint is None:
         sys.exit(f"No checkpoint in {args.follow} yet")
-    env_cfg, agent_cfg = resolve_task_config(args.task, args.agent, play_mode=True)
+    skill = skill_of(args.task)
+    kind = skill and skill[0]
+    env_cfg, agent_cfg = resolve_task_config(args.task, args.agent, play_mode=skill is None)
     if args.mode == "play":
-        prepare_play(env_cfg)
+        prepare_play(env_cfg, kind)
     else:
-        prepare(env_cfg, NUM_ENVS)
+        if skill:
+            env_cfg.scene.num_envs = ROBOTS
+            prepare_skill(env_cfg, kind, repeat=False)
+        else:
+            prepare(env_cfg, NUM_ENVS)
         measure_all(vars(env_cfg.rewards).values())
     with launch_simulation(env_cfg, args), contextlib.ExitStack() as cleanup:
         agent_cfg = cli_args.update_rsl_rl_cfg(agent_cfg, args)
@@ -493,10 +537,12 @@ def main() -> None:
         configure_rsl_rl_env_cfg(env_cfg, agent_cfg, inference=True)
         env = create_isaaclab_env(args.task, env_cfg, args, convert_marl_to_single_agent=False)
         cleanup.callback(close_env, env)
+        if skill:
+            env.unwrapped.common_step_counter = FINAL_STEP  # the end of every curriculum
         env = wrap_rsl_rl_env(env, agent_cfg)
         runner = create_rsl_rl_runner(env, agent_cfg, inference=True)
         if args.mode == "play":
-            player = Player(env, runner, args)
+            player = Player(env, runner, args, kind)
             player.load(checkpoint)
             with contextlib.suppress(KeyboardInterrupt):
                 player.run()
@@ -504,7 +550,11 @@ def main() -> None:
             runner.load(str(checkpoint), map_location=agent_cfg.device)
             with torch.inference_mode():
                 policy = runner.get_inference_policy(device=env.unwrapped.device)
-                result = run_tests(env, policy, TestedRobot(env), args.motions)
+                robot = TestedRobot(env, walks=skill is None)
+                if skill:
+                    result = run_skill(env, policy, robot, args.motions, *skill)
+                else:
+                    result = run_tests(env, policy, robot, args.motions)
             write_json(args.output, result)
 
 

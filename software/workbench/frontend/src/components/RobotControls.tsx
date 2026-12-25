@@ -68,7 +68,7 @@ export function RobotControls({ robot }: { robot: RobotStatus }) {
     <Stack>
       <Status robot={robot} send={send} />
       <SimpleGrid type="container" cols={{ base: 1, '680px': 3 }} spacing="lg">
-        <WalkControls send={send} />
+        {robot.walks && <WalkControls send={send} />}
         <PushControls send={send} />
         <BallControls send={send} />
       </SimpleGrid>
@@ -100,10 +100,11 @@ function Status({ robot, send }: { robot: RobotStatus; send: Send }) {
     <Group justify="space-between">
       <Stack gap={0}>
         <Text size="sm">
-          指令：{speeds(robot.command)}
-          {robot.auto && '（自動示範）'}
+          {robot.walks
+            ? `指令：${speeds(robot.command)}${robot.auto ? '（自動示範）' : ''}`
+            : '會一直重複這個動作，不能叫它走路。'}
         </Text>
-        <Text size="sm">實際：{speeds(robot.velocity)}</Text>
+        {robot.walks && <Text size="sm">實際：{speeds(robot.velocity)}</Text>}
         <Text size="xs" c="dimmed">
           跌倒 {robot.falls} 次・播放速度 {robot.real_time_factor.toFixed(2)} 倍
         </Text>
@@ -117,11 +118,13 @@ function Status({ robot, send }: { robot: RobotStatus; send: Send }) {
             send({ type: 'camera', follow: checked });
           }}
         />
-        <Button size="xs" variant="default" onClick={() => send({ type: 'auto' })}>
-          自動示範
-        </Button>
+        {robot.walks && (
+          <Button size="xs" variant="default" onClick={() => send({ type: 'auto' })}>
+            自動示範
+          </Button>
+        )}
         <Button size="xs" variant="default" onClick={() => send({ type: 'reset' })}>
-          重新站好
+          {robot.walks ? '重新站好' : '從頭再做一次'}
         </Button>
       </Group>
     </Group>

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { placeOf, TRUNK } from './anatomy';
-import { pushName, sortTests, testTitle } from './tests';
+import { isWalking, pushName, skillMetrics, sortTests, testTitle } from './tests';
 
 test('names of tests', () => {
   expect(testTitle('forward_fast')).toBe('快速前進');
@@ -14,6 +14,15 @@ test('names of tests', () => {
     'push_front_3',
     'push_left_2',
   ]);
+});
+
+test('numbers of a skill', () => {
+  expect(skillMetrics({ height_cm: 3.14, standing: 0.5, new_number: 1 })).toEqual([
+    { title: '最後站著', value: '50%' },
+    { title: '離地高度', value: '3.1 公分' },
+  ]);
+  expect(isWalking('Replica-Velocity-Flat-MicroDuck-HD1910FT')).toBe(true);
+  expect(isWalking('Mjlab-Hop-Flat-MicroDuck-HD1910FT')).toBe(false);
 });
 
 test('terms of both engines have a place on the robot', () => {

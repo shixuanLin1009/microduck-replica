@@ -17,8 +17,10 @@ type Column = DataTableColumn<Run> & { accessor: string; title: string };
 const OFF_AT_FIRST = ['world', 'framework', 'simulator', 'physics'];
 
 const scoreText = (summary: Summary | null | undefined) =>
-  summary
-    ? `${formatNumber(summary.speed_error && Number(summary.speed_error.toFixed(2)))} m/s／${formatPercent(summary.walk_fall_rate)}`
+  summary && summary.success_rate !== null
+    ? `成功 ${formatPercent(summary.success_rate)}`
+    : summary
+    ? `速度誤差 ${formatNumber(summary.speed_error && Number(summary.speed_error.toFixed(2)))} m/s，跌倒 ${formatPercent(summary.walk_fall_rate!)}`
     : '–';
 
 function runColumns(result: (id: string) => Summary | null | undefined): Column[] {
@@ -90,7 +92,7 @@ function runColumns(result: (id: string) => Summary | null | undefined): Column[
     },
     {
       accessor: 'speed_error',
-      title: '速度誤差／跌倒',
+      title: '評估結果',
       textAlign: 'right',
       render: (run) => scoreText(result(run.id)),
     },
