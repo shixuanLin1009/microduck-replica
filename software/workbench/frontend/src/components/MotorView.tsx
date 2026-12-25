@@ -122,7 +122,7 @@ export function MotorView({ environment }: { environment: Environment }) {
         </Table>
       </Table.ScrollContainer>
       <Text size="sm" c="dimmed">
-        陸吾和飛特官方的數值由各自的參數檔算出；規格書只有 {datasheet.voltage} V 的堵轉和空載兩個點，中間以直線連接。哪一份最接近實機，還沒有在測試台上驗證。
+        陸吾和飛特官方的數值由各自的參數檔算出；規格書只有 {datasheet.voltage} V 的堵轉和空載兩個點，中間以直線連接。飛特官方參數的摩擦也比較大，所以扣掉摩擦後，它和陸吾參數的差距比圖上小。哪一份最接近實機，還沒有在測試台上驗證。
       </Text>
     </Stack>
   );
