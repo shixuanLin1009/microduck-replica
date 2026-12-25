@@ -10,5 +10,9 @@ export default defineConfig({
       '/viser': { target: 'http://127.0.0.1:8200', changeOrigin: false, ws: true },
     },
   },
-  build: { chunkSizeWarningLimit: 1200 },
+  build: {
+    chunkSizeWarningLimit: 1300,
+    // From here on browsers know light-dark(). The rewrite for older ones ignores Mantine's switch.
+    cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'],
+  },
 });

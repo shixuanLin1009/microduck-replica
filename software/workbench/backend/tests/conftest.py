@@ -26,9 +26,15 @@ def config(tmp_path) -> Config:
             "play_command": [sys.executable, str(FAKE_PLAY)],
         }
     fake_project.write(tmp_path / "isaaclab", tmp_path / "project")
+    robot = {"model": tmp_path / "robot" / "robot_walk.xml"}
     server = {"state_dir": tmp_path / "state", "launcher": "process"}
     return Config.model_validate(
-        {"server": server, "engines": engines, "models": {"folders": [tmp_path / "cad"]}}
+        {
+            "server": server,
+            "engines": engines,
+            "models": {"folders": [tmp_path / "cad"]},
+            "robot": robot,
+        }
     ).resolved()
 
 

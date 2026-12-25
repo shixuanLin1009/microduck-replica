@@ -33,8 +33,8 @@ function describe(s: TrainSettings): [string, string][] {
   }
   if (s.engine === 'isaaclab') {
     rows.push(['訓練時播放走路畫面', s.watch === false ? '關' : '開']);
-    rows.push(['訓練後自動評估', s.score === false ? '關' : '開']);
   }
+  rows.push(['訓練後自動評估', s.score === false ? '關' : '開']);
   return rows;
 }
 
@@ -91,7 +91,7 @@ export function JobPage() {
             <Group gap="xs">
               {job.run_id && (
                 <Button component={Link} to={`/runs/${job.run_id}`} size="xs">
-                  看曲線
+                  看動作與曲線
                 </Button>
               )}
               <Button component={Link} to={`/new?job=${job.id}`} size="xs" variant="default">

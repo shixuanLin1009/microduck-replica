@@ -17,6 +17,8 @@ ENGINE_LABELS: dict[EngineId, str] = {"isaaclab": "Isaac Lab", "mjlab": "mjlab"}
 
 ARENA = Path(__file__).with_name("isaac") / "arena.py"
 
+MJLAB_SCORE = Path(__file__).with_name("mjlab_env") / "score.py"
+
 DUMP_CONFIG: dict[EngineId, Path] = {
     "isaaclab": Path(__file__).with_name("isaac") / "dump_config.py",
     "mjlab": Path(__file__).with_name("mjlab_env") / "dump_config.py",
@@ -188,23 +190,35 @@ def build_play_command(
     ]
 
 
-def build_score_command(config: Config, task: str, checkpoint: Path, output: Path) -> list[str]:
-    check_task(config, "isaaclab", task)
-    return [
-        *_arena_command(config, "score", task, checkpoint.parent),
-        "--checkpoint",
-        str(checkpoint),
-        "--output",
-        str(output),
-    ]
+def _mjlab_python(config: Config) -> list[str]:
+    """``play_command`` with Python in place of mjlab's play program."""
+    command = list(config.engines.mjlab.play_command)
+    if command[-1] == "play":
+        command[-1] = "python"
+    return command
+
+
+def build_score_command(
+    config: Config, engine: EngineId, task: str, checkpoint: Path, folder: Path
+) -> list[str]:
+    """Test a checkpoint. Writes ``result.json`` and the folder ``motions``."""
+    check_task(config, engine, task)
+    if engine == "mjlab":
+        command = [*_mjlab_python(config), str(MJLAB_SCORE), "--task", task]
+    else:
+        command = _arena_command(config, "score", task, checkpoint.parent)
+    files = {
+        "--checkpoint": checkpoint,
+        "--output": folder / "result.json",
+        "--motions": folder / "motions",
+    }
+    return [*command, *(str(part) for item in files.items() for part in item)]
 
 
 def build_dump_command(config: Config, engine: EngineId, task: str, output: Path) -> list[str]:
     """Write the settings that the task's code gives right now."""
     check_task(config, engine, task)
-    command = list(engine_config(config, engine).play_command)
-    if engine == "mjlab" and command[-1] == "play":
-        command[-1] = "python"
+    command = _mjlab_python(config) if engine == "mjlab" else config.engines.isaaclab.play_command
     return [*command, str(DUMP_CONFIG[engine]), "--task", task, "--output", str(output)]
 
 

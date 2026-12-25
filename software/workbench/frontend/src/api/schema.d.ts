@@ -362,6 +362,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/scores/{run_id}/{file}/motions/{test}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Motion
+         * @description How one robot moved in one test.
+         */
+        get: operations["get_motion_api_scores__run_id___file__motions__test__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/robot.glb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Robot Model
+         * @description The robot's parts, with one node per body.
+         */
+        get: operations["robot_model_api_robot_glb_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -641,6 +681,39 @@ export interface components {
             /** Modified At */
             modified_at: number;
         };
+        /**
+         * Motion
+         * @description One robot of one test. Every list has one entry per frame.
+         */
+        Motion: {
+            /** Test */
+            test: string;
+            /** Fps */
+            fps: number;
+            /** Command */
+            command: [
+                number,
+                number,
+                number
+            ];
+            push: components["schemas"]["RecordedPush"] | null;
+            /** Fell At */
+            fell_at: number | null;
+            /** Bodies */
+            bodies: string[];
+            /** Poses */
+            poses: number[][];
+            /** Velocity */
+            velocity: [
+                number,
+                number,
+                number
+            ][];
+            /** Terms */
+            terms: string[];
+            /** Rewards */
+            rewards: number[][];
+        };
         /** Part */
         Part: {
             /** Index */
@@ -736,6 +809,20 @@ export interface components {
             agent: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
+        };
+        /** RecordedPush */
+        RecordedPush: {
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "front" | "back" | "left" | "right";
+            /** Force */
+            force: number;
+            /** Start */
+            start: number;
+            /** Seconds */
+            seconds: number;
         };
         /** Reset */
         Reset: {
@@ -934,6 +1021,8 @@ export interface components {
             created_at: string;
             summary: components["schemas"]["ScoreSummary"] | null;
             result: components["schemas"]["ScoreResult"] | null;
+            /** Motions */
+            motions: string[];
             /** Log */
             log: string;
         };
@@ -1877,6 +1966,57 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    get_motion_api_scores__run_id___file__motions__test__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                file: string;
+                test: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Motion"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    robot_model_api_robot_glb_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

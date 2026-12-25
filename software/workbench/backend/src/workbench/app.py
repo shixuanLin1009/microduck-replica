@@ -8,21 +8,30 @@ from typing import Annotated
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Path as PathParameter
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from .access import AccessMiddleware, forward
 from .config import WORKBENCH_DIR, Config
-from .engines import ENGINE_LABELS, EngineId, SettingsError, TrainSettings, engine_problem
+from .engines import (
+    ENGINE_LABELS,
+    CheckpointRef,
+    EngineId,
+    SettingsError,
+    TrainSettings,
+    engine_problem,
+)
 from .engines import engine_config as get_engine_config
 from .jobs import JobQueue, JobView, LogChunk
 from .launcher import make_launcher
 from .models import ModelDetail, ModelError, ModelFile, ModelLibrary
 from .proxy import make_router
 from .recipe import Comparison, Recipe, Recipes
+from .robot import RobotModel
 from .runs import MetricSeries, RewardTerm, RunDetail, RunLibrary, RunSummary
-from .scores import Scorer, ScoreSettings, ScoreView
+from .scores import Motion, Scorer, ScoreSettings, ScoreView
 from .snapshots import SnapshotStore, SnapshotView
 from .system import SystemStatus, read_system
 from .viewer import Command, Viewer, ViewerSettings, ViewerView, accepts
@@ -65,6 +74,7 @@ def create_app(config: Config, frontend: Path = FRONTEND, tailscale: str | None 
     recipes = Recipes(config, runs, snapshots)
     jobs = JobQueue(config, runs, launcher, viewer, scorer, snapshots)
     models = ModelLibrary(config)
+    robot = RobotModel(config.robot.model)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -245,6 +255,24 @@ def create_app(config: Config, frontend: Path = FRONTEND, tailscale: str | None 
     @app.post("/api/scores", status_code=201)
     def add_score(settings: ScoreSettings) -> ScoreView:
         return scorer.add(settings)
+
+    @app.get("/api/scores/{run_id}/{file}/motions/{test}", response_model=Motion)
+    def get_motion(
+        run_id: str,
+        file: Annotated[str, PathParameter(pattern=r"^model_\d+\.pt$")],
+        test: Annotated[str, PathParameter(pattern=r"^[a-z0-9_.]+$")],
+    ) -> Response:
+        """How one robot moved in one test."""
+        data = scorer.motion(CheckpointRef(run_id=run_id, file=file), test)
+        return Response(data, media_type="application/json")
+
+    @app.get("/api/robot.glb", response_class=Response)
+    def robot_model(request: Request) -> Response:
+        """The robot's parts, with one node per body."""
+        headers = {"ETag": robot.version(), "Cache-Control": "no-cache"}
+        if request.headers.get("if-none-match", "").removeprefix("W/") == headers["ETag"]:
+            return Response(status_code=304, headers=headers)
+        return Response(robot.glb(), media_type="model/gltf-binary", headers=headers)
 
     @app.get("/api/projects")
     def list_projects() -> list[ProjectView]:

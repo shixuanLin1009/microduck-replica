@@ -60,6 +60,20 @@ const GROUPS: Record<string, string> = { policy: '策略', actor: '策略', crit
 export function RecipeView({ recipe }: { recipe: Recipe }) {
   return (
     <Stack>
+      <RecipeNotes recipe={recipe} />
+      <Loop recipe={recipe} />
+      <Rewards recipe={recipe} />
+      <Section title="其他訓練設定">
+        <OtherSettings recipe={recipe} />
+      </Section>
+    </Stack>
+  );
+}
+
+/** What to know before trusting the places in the code. */
+export function RecipeNotes({ recipe }: { recipe: Recipe }) {
+  return (
+    <>
       {recipe.run_id && recipe.code === 'current' && (
         <Alert color="yellow" title="這筆訓練沒有保存當時的程式碼">
           權重和參數是這筆訓練當時的設定。檔案位置和程式內容則來自電腦上目前的程式碼，可能已經改過。
@@ -70,42 +84,43 @@ export function RecipeView({ recipe }: { recipe: Recipe }) {
           這筆訓練沒有記錄是哪個任務。修改位置是依 {recipe.task} 找的，這是從資料夾名稱和地形推測的。
         </Alert>
       )}
-      <Loop recipe={recipe} />
-      <Rewards recipe={recipe} />
-      <Section title="其他訓練設定">
-        <Accordion variant="contained" multiple>
-          {recipe.sections
-            .filter((section) => section.terms.length > 0)
-            .map((section) => (
-              <Accordion.Item key={section.id} value={section.id}>
-                <Accordion.Control>
-                  {SECTIONS[section.id]!.title}（{section.terms.length}）
-                </Accordion.Control>
-                <Accordion.Panel>
-                  <Stack gap="sm">
-                    <Text size="sm" c="dimmed">
-                      {SECTIONS[section.id]!.note}
-                    </Text>
-                    {section.terms.map((term) => (
-                      <TermCard key={`${term.group} ${term.name}`} term={term} />
-                    ))}
-                  </Stack>
-                </Accordion.Panel>
-              </Accordion.Item>
-            ))}
-          <Accordion.Item value="ppo">
-            <Accordion.Control>PPO 學習設定</Accordion.Control>
-            <Accordion.Panel>
-              <Values values={(recipe.agent.algorithm ?? {}) as Record<string, unknown>} />
-            </Accordion.Panel>
-          </Accordion.Item>
-        </Accordion>
-      </Section>
-    </Stack>
+    </>
   );
 }
 
-function Loop({ recipe }: { recipe: Recipe }) {
+export function OtherSettings({ recipe, without = [] }: { recipe: Recipe; without?: string[] }) {
+  return (
+    <Accordion variant="contained" multiple>
+      {recipe.sections
+        .filter((section) => section.terms.length > 0 && !without.includes(section.id))
+        .map((section) => (
+          <Accordion.Item key={section.id} value={section.id}>
+            <Accordion.Control>
+              {SECTIONS[section.id]!.title}（{section.terms.length}）
+            </Accordion.Control>
+            <Accordion.Panel>
+              <Stack gap="sm">
+                <Text size="sm" c="dimmed">
+                  {SECTIONS[section.id]!.note}
+                </Text>
+                {section.terms.map((term) => (
+                  <TermCard key={`${term.group} ${term.name}`} term={term} />
+                ))}
+              </Stack>
+            </Accordion.Panel>
+          </Accordion.Item>
+        ))}
+      <Accordion.Item value="ppo">
+        <Accordion.Control>PPO 學習設定</Accordion.Control>
+        <Accordion.Panel>
+          <Values values={(recipe.agent.algorithm ?? {}) as Record<string, unknown>} />
+        </Accordion.Panel>
+      </Accordion.Item>
+    </Accordion>
+  );
+}
+
+export function Loop({ recipe }: { recipe: Recipe }) {
   const { timing, agent } = recipe;
   const terms = (id: string) => recipe.sections.find((s) => s.id === id)?.terms ?? [];
   const seen = terms('observations').filter((t) => t.group === 'policy' || t.group === 'actor');
@@ -129,7 +144,7 @@ function Loop({ recipe }: { recipe: Recipe }) {
   ];
   return (
     <Section title="訓練怎麼進行">
-      <SimpleGrid cols={{ base: 1, xs: 2, md: 3 }} component="ol" p={0} m={0} style={{ listStyle: 'none' }}>
+      <SimpleGrid type="container" cols={{ base: 1, '400px': 2, '720px': 3 }} component="ol" p={0} m={0} style={{ listStyle: 'none' }}>
         {steps.map(([title, text], i) => (
           <Card key={title} component="li" withBorder p="sm">
             <Text size="sm" fw={600}>
@@ -236,7 +251,7 @@ function RewardRow({ term, measure, largest }: { term: Reward; measure: Measure;
   );
 }
 
-function RewardDetails({ term, recipe }: { term: Reward; recipe: Recipe }) {
+export function RewardDetails({ term, recipe }: { term: Reward; recipe: Recipe }) {
   const setting = mainSetting(term);
   const scheduler = schedulerOf(recipe, term.name);
   const schedule = scheduler && mainSetting(scheduler);
@@ -358,7 +373,7 @@ function Values({ values, title }: { values: Record<string, unknown>; title?: st
   );
 }
 
-function TermCard({ term }: { term: Term }) {
+export function TermCard({ term }: { term: Term }) {
   const setting = mainSetting(term);
   // A schedule is shown as a table instead of its raw parameters.
   const params = term.stages?.length ? {} : term.params;

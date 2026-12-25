@@ -1,13 +1,13 @@
 import { useComputedColorScheme } from '@mantine/core';
 import { LineChart } from 'echarts/charts';
-import { GridComponent, TooltipComponent } from 'echarts/components';
+import { GridComponent, MarkLineComponent, TooltipComponent } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 
 import { formatNumber } from '../lib/metrics';
 
-echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer]);
+echarts.use([LineChart, GridComponent, MarkLineComponent, TooltipComponent, CanvasRenderer]);
 
 /** Fixed order, checked for colour-blind readers in both modes. A run keeps its slot. */
 export const SERIES_COLORS = {
@@ -25,15 +25,32 @@ export interface Line {
 
 const escape = echarts.format.encodeHTML;
 
-export function MetricChart(props: { title: string; lines: Line[]; height?: number }) {
-  const { title, lines, height = 220 } = props;
+export function MetricChart(props: {
+  title: string;
+  lines: Line[];
+  height?: number;
+  /** Where to draw an upright line, and what to do when another place is clicked. */
+  marker?: number;
+  onPick?: (step: number) => void;
+}) {
+  const { title, lines, height = 220, marker, onPick } = props;
   const scheme = useComputedColorScheme('light');
   const element = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts>(null);
 
+  const pick = useEffectEvent((x: number, y: number) => {
+    if (!onPick || !chart.current?.containPixel('grid', [x, y])) return;
+    onPick(chart.current.convertFromPixel({ xAxisIndex: 0 }, x) as number);
+  });
+
   useEffect(() => {
     const instance = echarts.init(element.current!);
     chart.current = instance;
+    const canvas = instance.getZr();
+    canvas.on('mousedown', ({ offsetX, offsetY }) => pick(offsetX, offsetY));
+    canvas.on('mousemove', ({ offsetX, offsetY, event }) => {
+      if ((event as unknown as MouseEvent).buttons === 1) pick(offsetX, offsetY);
+    });
     const observer = new ResizeObserver(() => instance.resize());
     observer.observe(element.current!);
     return () => {
@@ -80,18 +97,28 @@ export function MetricChart(props: { title: string; lines: Line[]; height?: numb
               ...items.map((i) => `${i.marker}${escape(i.seriesName)}　<b>${formatNumber(i.data[1])}</b>`),
             ].join('<br>'),
         },
-        series: lines.map((line) => ({
+        series: lines.map((line, index) => ({
           name: line.name,
           type: 'line',
           showSymbol: line.steps.length < 3,
           lineStyle: { width: 2 },
           color: SERIES_COLORS[scheme][line.slot % MAX_SERIES],
-          data: line.steps.map((step, index) => [step, line.values[index]]),
+          data: line.steps.map((step, i) => [step, line.values[i]]),
+          markLine:
+            index === 0 && marker !== undefined
+              ? {
+                  silent: true,
+                  symbol: 'none',
+                  label: { show: false },
+                  lineStyle: { color: dark ? '#efefef' : '#191919', type: 'solid', width: 1.5 },
+                  data: [{ xAxis: marker }],
+                }
+              : undefined,
         })),
       },
       { replaceMerge: ['series'] },
     );
-  }, [lines, scheme]);
+  }, [lines, scheme, marker]);
 
-  return <div ref={element} role="img" aria-label={`${title} 曲線`} style={{ height }} />;
+  return <div ref={element} role="img" aria-label={`${title} 曲線`} style={{ height, cursor: onPick && 'pointer' }} />;
 }

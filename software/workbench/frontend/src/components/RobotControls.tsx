@@ -67,7 +67,7 @@ export function RobotControls({ robot }: { robot: RobotStatus }) {
   return (
     <Stack>
       <Status robot={robot} send={send} />
-      <SimpleGrid cols={{ base: 1, sm: 3, lg: 1 }} spacing="lg">
+      <SimpleGrid type="container" cols={{ base: 1, '680px': 3 }} spacing="lg">
         <WalkControls send={send} />
         <PushControls send={send} />
         <BallControls send={send} />

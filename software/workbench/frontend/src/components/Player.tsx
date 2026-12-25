@@ -1,10 +1,23 @@
-import { Alert, Badge, Button, Center, Code, Grid, Group, Loader, Stack, Text } from '@mantine/core';
+import {
+  Alert,
+  Badge,
+  Button,
+  Center,
+  Code,
+  Grid,
+  Group,
+  Loader,
+  Stack,
+  Text,
+} from '@mantine/core';
+
+import { useEffect, useState } from 'react';
 
 import { useCloseViewer, type View } from '../api/client';
 import { Section, showError } from './common';
 import { passKeysOn, RobotControls } from './RobotControls';
 
-const PICTURE = '/viser/';
+export const PICTURE = '/viser/';
 
 /** The controls beside the picture replace Viser's own panel, which covers a third of it. */
 function prepare(picture: Window) {
@@ -47,31 +60,10 @@ export function Player({ view }: { view: View }) {
         </Group>
       }
     >
-      {status === 'starting' && (
-        <Center h={300}>
-          <Stack align="center">
-            <Loader />
-            <Text size="sm" c="dimmed">
-              正在載入模擬。第一次要編譯，可能需要一分鐘以上。
-            </Text>
-          </Stack>
-        </Center>
-      )}
-      {status === 'failed' && (
-        <Alert color="red" title="3D 播放已結束或啟動失敗">
-          <Code block>{view.log || '沒有輸出'}</Code>
-        </Alert>
-      )}
-      {status === 'ready' && (
+      {status === 'ready' ? (
         <Grid>
           <Grid.Col span={{ base: 12, lg: robot ? 8 : 12 }}>
-            <iframe
-              key={view.started_at}
-              title="機器人 3D 畫面"
-              src={PICTURE}
-              className="picture"
-              onLoad={({ currentTarget }) => robot && prepare(currentTarget.contentWindow!)}
-            />
+            <Picture view={view} className="picture" />
           </Grid.Col>
           {robot && (
             <Grid.Col span={{ base: 12, lg: 4 }}>
@@ -79,7 +71,47 @@ export function Player({ view }: { view: View }) {
             </Grid.Col>
           )}
         </Grid>
+      ) : (
+        <Picture view={view} />
       )}
     </Section>
+  );
+}
+
+/** Viser's picture, or why there is none yet. */
+export function Picture({ view, className }: { view: View; className?: string }) {
+  const [picture, setPicture] = useState<Window | null>(null);
+  const steerable = view.robot !== null;
+  // The picture is often there about a second before the robot takes commands.
+  useEffect(() => {
+    if (picture && steerable) prepare(picture);
+  }, [picture, steerable]);
+  if (view.status === 'starting') {
+    return (
+      <Center mih={300} h="100%">
+        <Stack align="center">
+          <Loader />
+          <Text size="sm" c="dimmed">
+            正在載入模擬。第一次要編譯，可能需要一分鐘以上。
+          </Text>
+        </Stack>
+      </Center>
+    );
+  }
+  if (view.status === 'failed') {
+    return (
+      <Alert color="red" title="3D 播放已結束或啟動失敗">
+        <Code block>{view.log || '沒有輸出'}</Code>
+      </Alert>
+    );
+  }
+  return (
+    <iframe
+      key={view.started_at}
+      title="機器人 3D 畫面"
+      src={PICTURE}
+      className={className}
+      onLoad={({ currentTarget }) => setPicture(currentTarget.contentWindow)}
+    />
   );
 }
