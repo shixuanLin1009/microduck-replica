@@ -57,7 +57,7 @@ class PushResult(BaseModel):
 
 
 class SkillResult(BaseModel):
-    kind: Literal["standup", "kick", "hop", "flip", "dance", "other"]
+    kind: Literal["standup", "kick", "hop", "flip", "tumble", "dance", "other"]
     # Share of the robots that did the whole skill and then stood.
     success_rate: float
     # Shares of the robots, and medians such as the height of a jump, by name.

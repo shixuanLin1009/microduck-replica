@@ -78,6 +78,8 @@ BALLS = {
 }
 BALLS_PER_KIND = 3
 THROW_DISTANCE = 0.7
+# Skills that turn the robot upside down.
+TURNS = ("flip", "tumble")
 # Of the trunk only the plate at its back collides, this far behind the body's origin.
 TRUNK_CENTRE = (-0.036, 0.0, 0.0)
 GRAVITY = 9.81
@@ -405,12 +407,14 @@ class Player:
         # Getting up starts on the ground.
         if self.skill != "standup" and bool(self.robot.fallen()[0]):
             # A robot in the middle of a flip is upside down for a moment, but has not fallen.
-            self.falls += self.skill != "flip" and self.down_for == 0
+            self.falls += self.skill not in TURNS and self.down_for == 0
             self.down_for += self.dt
         else:
             self.down_for = 0.0
-        if self.reset_wanted or self.down_for > SECONDS_DOWN_BEFORE_RESET:
-            self.falls += self.skill == "flip" and not self.reset_wanted
+        # A tumble takes a while on the ground.
+        patience = SECONDS_DOWN_BEFORE_RESET * (2 if self.skill == "tumble" else 1)
+        if self.reset_wanted or self.down_for > patience:
+            self.falls += self.skill in TURNS and not self.reset_wanted
             if self.push_steps:
                 self.push_steps = 0
                 self._release()
@@ -498,7 +502,12 @@ class TestedRobot(Robot):
         return time_up[:, feet.body_ids].min(dim=1).values
 
     def turned(self) -> torch.Tensor:
+        if tumble := getattr(self.env, "_microduck_tumble", None):
+            return tumble.best
         return self.env._microduck_flip.best_turned
+
+    def turned_in_air(self) -> torch.Tensor:
+        return self.env._microduck_tumble.air
 
     def thing(self, name: str) -> torch.Tensor | None:
         if name not in self.env.scene.keys():  # noqa: SIM118 (a scene is not a dictionary)

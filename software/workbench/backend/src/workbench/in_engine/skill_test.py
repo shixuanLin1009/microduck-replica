@@ -6,7 +6,9 @@ inside the environment of either engine. Beside the parts described there, the r
 
     env                     the engine's environment
     air_time()              time since the last foot left the ground [s]; (num_envs,)
-    turned()                rotation of the best single flight [rad]; (num_envs,)
+    turned()                rotation of the best single flight, or of a tumble, which may touch the
+                            ground on the way [rad]; (num_envs,)
+    turned_in_air()         the part of a tumble without ground contact [rad]; (num_envs,)
     thing(name)             pose (x, y, z, quaternion x, y, z, w) and linear velocity of an object
                             in the scene; (num_envs, 10), or None without such an object
 """
@@ -39,6 +41,8 @@ SKILLS = {
     "Hop": ("hop", 3.0),
     "Backflip": ("flip", 5.0),
     "FrontFlip": ("flip", 5.0),
+    "BackTumble": ("tumble", 6.0),
+    "FrontTumble": ("tumble", 6.0),
     "Dance": ("dance", 18.0),
 }
 # What a skill has in its scene, as the page draws it: shape and size [m].
@@ -96,6 +100,9 @@ def prepare_skill(cfg, kind: str, repeat: bool) -> None:
         toss = _get(cfg.events, "draw_toss") or _get(cfg.events, "backflip_launch_params")
         if toss is not None:  # only a robot that is thrown up by a plate has one
             toss.params["hold_range"] = (1.0, 2.0)
+    elif kind == "tumble":  # training starts some robots in the middle of the turn
+        _drop(cfg.curriculum, "midway_starts")
+        _get(cfg.events, "start_tumble").params["midway_prob"] = 0.0
     elif kind == "hop" and not repeat:
         command = _get(cfg.commands, "base_velocity") or _get(cfg.commands, "twist")
         command.delay_range_s = (HOP_AT_S, HOP_AT_S)
@@ -207,11 +214,13 @@ def _judge(kind: str, seen: dict, upright, standing, robot, dt: float) -> tuple:
             "flight_s": _middle(flight),
             "height_cm": height.item(),
         }
-    if kind == "flip":
+    if kind in ("flip", "tumble"):
         turned = torch.rad2deg(robot.turned())
         full = turned >= FULL_TURN_DEG
         done = full & standing
         numbers = {"full_turn": _share(full), "landed": _share(done), "turn_deg": _middle(turned)}
+        if kind == "tumble":
+            numbers["air_turn_deg"] = _middle(torch.rad2deg(robot.turned_in_air()))
         return done, numbers
     if kind == "kick":
         ahead = seen["ahead"][0] / seen["ahead"][0].norm(dim=1, keepdim=True)

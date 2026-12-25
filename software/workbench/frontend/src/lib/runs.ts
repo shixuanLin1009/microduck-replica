@@ -52,6 +52,8 @@ export const worldText = (world: World) => worldParts(world).join('・');
 const TASKS: [RegExp, string][] = [
   [/cartpole/, '倒立擺（範例）'],
   [/roller|swizzle/, '輪鞋'],
+  [/backtumble/, '後翻（可碰地）'],
+  [/fronttumble/, '前翻（可碰地）'],
   [/backflip/, '後空翻'],
   [/frontflip/, '前空翻'],
   [/roulade/, '前滾翻'],

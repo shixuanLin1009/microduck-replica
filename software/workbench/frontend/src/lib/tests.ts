@@ -47,6 +47,7 @@ const METRICS: [string, string, Unit][] = [
   ['height_cm', '離地高度', 'cm'],
   ['flight_s', '離地時間', 's'],
   ['turn_deg', '轉動角度', '°'],
+  ['air_turn_deg', '其中在空中轉的', '°'],
   ['ball_speed', '球速', 'm/s'],
   ['ball_distance', '球滾的距離', 'm'],
   ['stand_up_s', '站起來所需時間', 's'],

@@ -1240,7 +1240,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "standup" | "kick" | "hop" | "flip" | "dance" | "other";
+            kind: "standup" | "kick" | "hop" | "flip" | "tumble" | "dance" | "other";
             /** Success Rate */
             success_rate: number;
             /** Metrics */
