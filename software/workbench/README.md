@@ -90,7 +90,7 @@ The page of a run shows this at the top and under 設定, where the whole simula
 
 - Click a column's title to sort. Runs without a value come last. The order and the chosen columns are kept in the browser.
 - 隱藏 leaves runs out of every list, on every computer, and can be undone under 已隱藏. The files stay where they are.
-- 刪除 moves the run's folder to the trash of the PC (`send2trash`), from where the file manager can put it back. The disk space is free only after the trash is emptied. The run's scores and saved code stay in the state folder. A run is refused while a job, a test, the live simulation or any other program of the same user has it open, which includes a training started in a terminal.
+- 刪除 moves the run's folder to the trash of the PC (`send2trash`), from where the file manager can put it back. The disk space is free only after the trash is emptied. The run's scores and saved code stay in the state folder. A run is refused while a job, a test, the live simulation uses it, while another program writes to it, or when a file in it changed in the last 10 minutes, which covers a training started in a terminal.
 - There is no password: whoever can open the page can also delete.
 
 ## The test

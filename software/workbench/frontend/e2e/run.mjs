@@ -3,7 +3,7 @@
 // Set CHROMIUM to a browser binary, and SHOTS to a folder to keep screenshots.
 import { execFileSync, spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -389,7 +389,14 @@ try {
   refusing = true;
   await remove('slow_last_wb4');
   await page.getByText(/還在跑/).waitFor();
+  // One that has just ended could still be training, so this one ended an hour ago.
+  const ended = (await fetch(`${URL}/api/runs`).then((r) => r.json())).find((r) => r.name === 'baseline_smoke_wb1');
+  const { path: folder } = await fetch(`${URL}/api/runs/${ended.id}`).then((r) => r.json());
+  await remove('baseline_smoke_wb1');
+  await page.getByText(/還有更新/).waitFor();
   refusing = false;
+  const past = Date.now() / 1000 - 3600;
+  for (const name of ['.', ...readdirSync(folder, { recursive: true })]) utimesSync(join(folder, name), past, past);
   await remove('baseline_smoke_wb1');
   await page.getByText('顯示中（3）').waitFor();
   assert.equal(readdirSync(join(work, 'share', 'Trash', 'files')).length, 1);

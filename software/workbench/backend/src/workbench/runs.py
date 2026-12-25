@@ -4,6 +4,7 @@ import json
 import math
 import os
 import re
+import time
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -23,6 +24,8 @@ REWARD_TAGS = ("Training/mean_reward", "Train/mean_reward")
 LENGTH_TAGS = ("Training/mean_episode_length", "Train/mean_episode_length")
 # Raise this when the facts kept about a run change, so that they are read again.
 FACTS_VERSION = 2
+# A run that changed this recently may still be training, whoever started it.
+QUIET_SECONDS = 600
 _CHECKPOINT = re.compile(r"model_(\d+)\.pt")
 _RUN_ID = re.compile(r"(isaaclab|mjlab)~([\w.-]+)~([\w.-]+)", re.ASCII)
 _RUN_DIR = re.compile(r"(\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d)(?:_(.+))?")
@@ -138,15 +141,24 @@ def _settings(engine: EngineId, path: Path, _modified: float) -> tuple[list[Rewa
     return reward_terms(env), describe_world(engine, env)
 
 
-def _is_open(folder: Path) -> bool:
-    """Whether a program has a file in the folder open, as a training has its curves."""
+def _last_change(folder: Path) -> float:
+    newest = folder.stat().st_mtime
+    for path in folder.rglob("*"):
+        try:
+            newest = max(newest, path.stat().st_mtime)
+        except OSError:  # replaced meanwhile, or a broken link
+            continue
+    return newest
+
+
+def _is_written(folder: Path) -> bool:
+    """Whether a program has a file in the folder open for writing. TensorBoard only reads."""
     inside = str(folder) + os.sep
     for process in psutil.process_iter():
-        if process.pid == os.getpid():
-            continue
         try:
-            if any(file.path.startswith(inside) for file in process.open_files()):
-                return True
+            for file in process.open_files():
+                if file.path.startswith(inside) and getattr(file, "mode", "r") != "r":
+                    return True
         except (psutil.Error, OSError):  # ended meanwhile, or belongs to someone else
             continue
     return False
@@ -196,8 +208,15 @@ class RunLibrary:
         path = path.parent.resolve() / path.name
         if path.is_symlink():
             raise SettingsError("這筆訓練的資料夾是一個連結，請在電腦上直接處理")
-        if _is_open(path):
-            raise SettingsError("有程式正在使用這筆訓練，可能還在訓練中，所以沒有刪除")
+        # A training may close its files between two writes, so what counts first is the time.
+        if time.time() - _last_change(path) < QUIET_SECONDS:
+            minutes = QUIET_SECONDS // 60
+            raise SettingsError(
+                f"這筆訓練在 {minutes} 分鐘內還有更新，可能還在訓練中，所以沒有刪除。"
+                f"確定已經結束的話，請過 {minutes} 分鐘再刪除"
+            )
+        if _is_written(path):
+            raise SettingsError("有程式正在寫入這筆訓練，可能還在訓練中，所以沒有刪除")
         try:
             send2trash(path)
         except OSError as error:
