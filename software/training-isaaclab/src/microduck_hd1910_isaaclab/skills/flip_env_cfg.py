@@ -18,6 +18,7 @@ from isaaclab.utils.configclass import configclass
 
 from . import flip_mdp
 from .base import MIRROR_LOSS_CFG, TERRAIN_SHAPE_EXPR, SkillPPORunnerCfg, iterations, set_solver
+from .hop_env_cfg import NONFOOT_SHAPE_EXPR
 from .pollen import ballkick_env_cfg as kick
 from .pollen import mdp
 from .pollen.names import (
@@ -75,6 +76,7 @@ class FlipSceneCfg(KickSceneCfg):
         init_state=RigidObjectCfg.InitialStateCfg(pos=(0.0, 0.0, PLATE_Z0)),
     )
     feet_ground_contact = _ground_sensor(FOOT_SHAPE_EXPR)
+    nonfoot_ground_contact = _ground_sensor(NONFOOT_SHAPE_EXPR)
     robot_ground_contact = _ground_sensor(MICRODUCK_ALLCOLLISIONS_COLLIDER_SHAPE_EXPR)
 
 
@@ -242,6 +244,7 @@ class BackflipEnvCfg(KickRightEnvCfg):
         # Longest hold 5.0 s + launch 0.26 s + flight 0.88 s + landing window 1.4 s.
         self.episode_length_s = 7.6
         self.scene.feet_ground_contact.update_period = self.sim.dt
+        self.scene.nonfoot_ground_contact.update_period = self.sim.dt
         self.scene.robot_ground_contact.update_period = self.sim.dt
         set_solver(self, nconmax=50, njmax=200)  # the plate adds contacts
 

@@ -188,6 +188,11 @@ def flip_progress(env, stand_on_plate_z: float, launch_floor: float, max_rate: f
     return gain / (turn * env.step_dt) * _launch_factor(s, launch_floor)
 
 
+def _on_feet(env) -> torch.Tensor:
+    """Feet on the ground and nothing else: the first front flip rested on its feet and its head."""
+    return touches_ground(env, "feet_ground_contact") & ~touches_ground(env, "nonfoot_ground_contact")
+
+
 def _turn_done(s: FlipState) -> torch.Tensor:
     return smoothstep((s.best_turned - LANDING_GATE[0]) / (LANDING_GATE[1] - LANDING_GATE[0]))
 
@@ -219,7 +224,7 @@ def flip_landing(
     still += 0.5 * torch.exp(-((spin / 8.0) ** 2) - (speed / 1.5) ** 2)
     height = torch.exp(-(((trunk_height(env) - stand_z) / 0.04) ** 2))
     since = (env.common_step_counter - s.landed_step) * env.step_dt
-    in_window = (s.landed_step >= 0.0) & (since < window_s) & touches_ground(env, "feet_ground_contact")
+    in_window = (s.landed_step >= 0.0) & (since < window_s) & _on_feet(env)
     stance = trunk_cos_tilt(env).clamp(min=0.0) * height * still
     return _turn_done(s) * stance * in_window.float() * _launch_factor(s, launch_floor)
 
@@ -245,7 +250,7 @@ def flip_recovery(
     pose = torch.exp(-err.square().mean(dim=1) / pose_std**2)
     # The mean, not the product: each part pays on the way back up.
     stance = straight * (1.0 + height + pose) / 3.0
-    landed = (s.landed_step >= 0.0) & touches_ground(env, "feet_ground_contact")
+    landed = (s.landed_step >= 0.0) & _on_feet(env)
     return landed.float() * _turn_done(s) * stance * _launch_factor(s, launch_floor)
 
 

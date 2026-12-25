@@ -107,9 +107,9 @@ def env(monkeypatch):
         episode_length_buf=torch.zeros(1, dtype=torch.long),
         scene=Scene(robot=SimpleNamespace(data=data)),
         command_manager=SimpleNamespace(get_term=lambda name: command),
-        data=data, command=command, ground=False, air=0.0,
+        data=data, command=command, ground=False, head_down=False, air=0.0,
     )
-    monkeypatch.setattr(flip_mdp, "touches_ground", lambda e, sensor: torch.tensor([e.ground]))
+    monkeypatch.setattr(flip_mdp, "touches_ground", lambda e, sensor: torch.tensor([e.head_down if "nonfoot" in sensor else e.ground]))
     monkeypatch.setattr(hop_mdp, "_air_time", lambda e, cfg: torch.full((1, 2), e.air))
     return fake
 
@@ -170,6 +170,10 @@ def test_recovery_prefers_standing_straight_to_leaning(env, monkeypatch):
     straight = pay()
     env.data.projected_gravity_b = _wrap([[math.sin(0.49), 0.0, -math.cos(0.49)]])
     assert straight == pytest.approx(1.0, abs=0.02) and pay() < 0.3 * straight
+    env.data.projected_gravity_b = _wrap([[0.0, 0.0, -1.0]])
+    env.head_down = True
+    assert pay() == 0.0
+    env.head_down = False
     flip_mdp.flip_state(env).best_turned[:] = 3.0
     assert pay() == 0.0
 
