@@ -185,6 +185,16 @@ try {
     return box.y + box.height / 2;
   };
   assert(Math.abs((await middle('.run-term')) - (await middle('.run-label'))) < 1.5, 'the label is not beside its row');
+  // A dot that moves on while the mouse keeps still stays chosen, until the mouse leaves it.
+  const marks = page.locator('.run-term[data-marked="true"]');
+  await page.mouse.move(900, 700);
+  const dot = await page.locator('.run-pins circle[data-term="track_lin_vel"]').boundingBox();
+  await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
+  await marks.waitFor();
+  await page.waitForTimeout(1500);
+  assert.equal(await marks.count(), 1);
+  await page.mouse.move(700, 750);
+  await marks.waitFor({ state: 'detached' });
   await page.getByText('Observation', { exact: true }).click();
   // A term about joints numbers them, the same in the list and on the robot.
   await page.locator('.run-term', { hasText: '關節位置' }).click();

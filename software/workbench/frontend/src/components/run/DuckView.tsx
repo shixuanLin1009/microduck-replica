@@ -153,8 +153,19 @@ export function DuckView(props: Props) {
     first.current = false;
   }, [stage, picked, close]);
 
+  // Dots move away from under a mouse that keeps still. Only the mouse itself changes the choice.
+  const onPointerMove = ({ target }: { target: EventTarget }) => {
+    const mark = (target as Element).closest<HTMLElement | SVGElement>('[data-term], [data-joint]');
+    props.onHover(mark?.dataset.term ?? null);
+    props.onJointHover(mark?.dataset.joint ?? null);
+  };
+  const onPointerLeave = () => {
+    props.onHover(null);
+    props.onJointHover(null);
+  };
+
   return (
-    <div className="run-stage">
+    <div className="run-stage" onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
       <canvas ref={canvas} aria-label="機器人 3D 畫面" />
       <div ref={pins} key={names} className="run-pins" hidden={state !== 'ready'}>
         <svg aria-hidden data-joints={joints.length > 0}>
@@ -168,9 +179,8 @@ export function DuckView(props: Props) {
               <line data-shown={isOnePlace(placeOf(t.name))} />
               <circle
                 r={4.5}
+                data-term={t.name}
                 onClick={() => props.onPick(t.name)}
-                onPointerEnter={() => props.onHover(t.name)}
-                onPointerLeave={() => props.onHover(null)}
               />
             </g>
           ))}
@@ -193,8 +203,7 @@ export function DuckView(props: Props) {
             tabIndex={-1} // the same joints are buttons in the panel
             data-mode={!joint ? undefined : name === joint ? 'on' : 'off'}
             onClick={() => props.onJoint(name)}
-            onPointerEnter={() => props.onJointHover(name)}
-            onPointerLeave={() => props.onJointHover(null)}
+            data-joint={name}
           >
             <span>
               <b>{i + 1}</b>
