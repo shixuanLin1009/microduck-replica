@@ -224,6 +224,31 @@ def flip_landing(
     return _turn_done(s) * stance * in_window.float() * _launch_factor(s, launch_floor)
 
 
+def flip_recovery(
+    env,
+    asset_cfg: SceneEntityCfg,
+    stand_z: float,
+    stand_on_plate_z: float,
+    launch_floor: float,
+    height_std: float = 0.02,
+    pose_std: float = 0.25,
+) -> torch.Tensor:
+    """Stand straight in the default pose after a landed flip, until the episode ends.
+
+    Without it the backflip stayed on its feet but froze where it had caught itself, leaning 28 degrees.
+    """
+    s = _update(env, stand_on_plate_z)
+    tilt = torch.acos(trunk_cos_tilt(env).clamp(-1.0, 1.0))
+    straight = 0.5 * torch.exp(-((tilt / 0.5) ** 2)) + 0.5 * torch.exp(-((tilt / 0.15) ** 2))
+    height = torch.exp(-(((trunk_height(env) - stand_z) / height_std) ** 2))
+    err = torch.nan_to_num(joint_offset(env, asset_cfg), nan=1.0)
+    pose = torch.exp(-err.square().mean(dim=1) / pose_std**2)
+    # The mean, not the product: each part pays on the way back up.
+    stance = straight * (1.0 + height + pose) / 3.0
+    landed = (s.landed_step >= 0.0) & touches_ground(env, "feet_ground_contact")
+    return landed.float() * _turn_done(s) * stance * _launch_factor(s, launch_floor)
+
+
 def ready_stance(
     env, asset_cfg: SceneEntityCfg, stand_on_plate_z: float, height_std: float = 0.03, pose_std: float = 0.2
 ) -> torch.Tensor:

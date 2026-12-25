@@ -160,6 +160,20 @@ def test_touchdown_pays_little_when_tilted_spinning_or_not_turned(env, tilt, spi
     assert _touch_down(env, tilt, spin, turned) <= most
 
 
+def test_recovery_prefers_standing_straight_to_leaning(env, monkeypatch):
+    monkeypatch.setattr(flip_mdp, "joint_offset", lambda e, cfg: torch.zeros(1, 14))
+
+    def pay():
+        return flip_mdp.flip_recovery(env, None, 0.115, 0.115, launch_floor=1.0).item()
+
+    _touch_down(env, 0.0, 0.0)
+    straight = pay()
+    env.data.projected_gravity_b = _wrap([[math.sin(0.49), 0.0, -math.cos(0.49)]])
+    assert straight == pytest.approx(1.0, abs=0.02) and pay() < 0.3 * straight
+    flip_mdp.flip_state(env).best_turned[:] = 3.0
+    assert pay() == 0.0
+
+
 def test_rolling_on_the_ground_does_not_count_as_a_flip(env):
     flip_mdp.flip_state(env).hold_s[:] = 0.0
     env.ground = True

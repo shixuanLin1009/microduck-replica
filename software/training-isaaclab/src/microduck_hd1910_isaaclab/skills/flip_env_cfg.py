@@ -148,10 +148,15 @@ _LAUNCH = {"stand_on_plate_z": STAND_ON_PLATE_Z, "launch_floor": LAUNCH_FLOOR}
 @configclass
 class FlipRewardsCfg:
     # One full turn pays 8 in total, a perfect touchdown 4, standing after it up to
-    # 4 * 1.4 s = 5.6, the wait 3 per second.
+    # 4 * 1.4 s = 5.6 plus 4 per second for standing straight again, the wait 3 per second.
     flip_progress = RewTerm(func=flip_mdp.flip_progress, weight=8.0, params=_LAUNCH)
     touchdown = RewTerm(func=flip_mdp.flip_touchdown, weight=4.0, params=_LAUNCH)
     landing = RewTerm(func=flip_mdp.flip_landing, weight=4.0, params={**_LAUNCH, "stand_z": STAND_Z})
+    recovery = RewTerm(
+        func=flip_mdp.flip_recovery,
+        weight=4.0,
+        params={**_LAUNCH, "asset_cfg": SERVO_CFG, "stand_z": STAND_Z},
+    )
     ready_stance = RewTerm(
         func=flip_mdp.ready_stance,
         weight=3.0,
@@ -215,6 +220,7 @@ class FlipCurriculumCfg(kick.CurriculumCfg):
     push_magnitude = None
     launch_floor_progress = _launch_floor("flip_progress")
     launch_floor_touchdown = _launch_floor("touchdown")
+    launch_floor_recovery = _launch_floor("recovery")
     launch_floor_landing = _launch_floor("landing")
     action_rate_weight = _weights("action_rate_l2", (0, -0.05), (1500, -0.1), (3000, -0.2))
     arrival_damping_weight = _weights("arrival_damping", (0, 0.0), (2000, -0.025), (3000, -0.05))
