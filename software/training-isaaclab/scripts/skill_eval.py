@@ -29,7 +29,7 @@ import torch
 from isaaclab.app import add_launcher_args, launch_simulation
 from isaaclab.cli import load_external_tasks
 from isaaclab.envs.utils.video_recorder_cfg import VideoRecorderCfg
-from isaaclab.utils.math import quat_apply
+from isaaclab.utils.math import quat_apply, quat_apply_yaw
 from isaaclab.visualizers import VisualizerCfg
 from isaaclab_rl.entrypoints.backends.runner_rsl_rl import (
     configure_rsl_rl_env_cfg,
@@ -53,6 +53,7 @@ SKILLS = {
     "dance": ("Dance", 18.2),
 }
 HOP_AT_S = 0.5
+CAMERA_HEIGHT = 0.1
 STAND_COS, STAND_Z = math.cos(math.radians(20.0)), 0.095  # the nominal stand is z = 0.115
 FULL_TURN_DEG = 330.0
 
@@ -93,12 +94,33 @@ def prepare(cfg, skill: str, args: argparse.Namespace, video_dir: str) -> None:
     elif skill in ("backflip", "frontflip"):
         cfg.events.draw_toss.params["hold_range"] = (1.0, 2.0)
     if args.video:
-        # A single robot stands at the origin; the flips fly about 0.7 m high.
-        side, height = (1.15, 0.38) if skill in ("backflip", "frontflip") else (0.55, 0.1)
-        cfg.sim.visualizer_cfgs = VisualizerCfg(eye=(side, -side, height + 0.15), lookat=(0.0, 0.0, height))
+        # Camera decides the view at every step; this only makes the visualizer exist from the start.
+        cfg.sim.visualizer_cfgs = VisualizerCfg(eye=(0.5, -0.5, 0.25), lookat=(0.0, 0.0, CAMERA_HEIGHT), focal_length=24.0)
         cfg.video_recorders = [
             VideoRecorderCfg(source="viz:newton", output_dir=video_dir, video_length=round(SKILLS[skill][1] / 0.02))
         ]
+
+
+class Camera:
+    """Follows the first robot from the side: along the ground, and also upwards in a flip."""
+
+    def __init__(self, env, skill: str):
+        self.env, self.flies = env, skill in ("backflip", "frontflip")
+        self.target = None
+        # Mostly from the side, a little from the front, and on the side of the kicking foot.
+        distance, side = (1.05, -1.0) if self.flies else (0.8, 1.0 if skill == "kick-left" else -1.0)
+        offset = torch.tensor([[0.45 * distance, 0.89 * side * distance, 0.0]], device=env.device)
+        self.offset = quat_apply_yaw(env.scene["robot"].data.root_link_quat_w.torch[:1], offset)[0].tolist()
+        self.follow()
+
+    def follow(self) -> None:
+        x, y, z = self.env.scene["robot"].data.root_link_pos_w.torch[0].tolist()
+        now = (x, y, z if self.flies else CAMERA_HEIGHT)
+        old = self.target or now
+        # Smoothed, so that a shaking robot does not shake the picture.
+        self.target = tuple(a + 0.25 * (b - a) for a, b in zip(old, now, strict=True))
+        x, y, z = self.target
+        self.env.sim.set_camera_view((x + self.offset[0], y + self.offset[1], z + 0.2), self.target)
 
 
 class Recorder:
@@ -211,16 +233,19 @@ def dance_result(s) -> dict:
     }
 
 
-def score(env, policy, skill: str) -> dict:
+def score(env, policy, skill: str, filmed: bool) -> dict:
     task = env.unwrapped
     task.common_step_counter = 10**7  # every curriculum at its last stage
     obs, _ = env.reset()
     recorder = Recorder(task, skill)
+    camera = Camera(task, skill) if filmed else None
     broken = torch.zeros(task.num_envs, dtype=torch.bool, device=task.device)
     for _ in range(round(SKILLS[skill][1] / task.step_dt)):
         obs, _, dones, _ = env.step(policy(obs))
         broken |= dones.bool()  # nan_state is the only termination left
         recorder.snapshot()
+        if camera:
+            camera.follow()
     s, dt = recorder.stacked(), task.step_dt
     upright = (s["cos"] > STAND_COS) & (s["z"] > STAND_Z)
     standing = upright[-round(1.0 / dt) :].all(0) & ~broken
@@ -266,7 +291,8 @@ def main() -> None:
             if args.onnx:
                 export_onnx(runner, args.onnx)
             with torch.inference_mode():
-                result = score(env, runner.get_inference_policy(device=env.unwrapped.device), args.skill)
+                policy = runner.get_inference_policy(device=env.unwrapped.device)
+                result = score(env, policy, args.skill, filmed=args.video is not None)
         if args.video:
             (clip,) = Path(video_dir).glob("*.mp4")
             shutil.move(clip, args.video)
