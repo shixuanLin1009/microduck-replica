@@ -188,21 +188,40 @@ def flip_progress(env, stand_on_plate_z: float, launch_floor: float, max_rate: f
     return gain / (turn * env.step_dt) * _launch_factor(s, launch_floor)
 
 
+def _turn_done(s: FlipState) -> torch.Tensor:
+    return smoothstep((s.best_turned - LANDING_GATE[0]) / (LANDING_GATE[1] - LANDING_GATE[0]))
+
+
+def flip_touchdown(env, stand_on_plate_z: float, launch_floor: float) -> torch.Tensor:
+    """Paid once, at the first contact after a turn: feet first, upright, and with little spin left.
+
+    It tells the robot to stop turning in time. The landing term alone hardly does: a robot that
+    arrives 45 degrees too far falls, however it moves afterwards.
+    """
+    s = _update(env, stand_on_plate_z)
+    now = (s.landed_step == float(env.common_step_counter)) & touches_ground(env, "feet_ground_contact")
+    tilt = torch.acos(trunk_cos_tilt(env).clamp(-1.0, 1.0))
+    spin = torch.nan_to_num(robot_data(env).root_link_ang_vel_b.torch, nan=0.0).norm(dim=-1)
+    quality = torch.exp(-((tilt / 0.5) ** 2) - (spin / 8.0) ** 2)
+    return now.float() * _turn_done(s) * quality * _launch_factor(s, launch_floor) / env.step_dt
+
+
 def flip_landing(
     env, stand_z: float, stand_on_plate_z: float, launch_floor: float, window_s: float = 1.4
 ) -> torch.Tensor:
     """Standing still on the feet during the window after touchdown, once the turn is nearly complete."""
     s = _update(env, stand_on_plate_z)
     data = robot_data(env)
-    turned = smoothstep((s.best_turned - LANDING_GATE[0]) / (LANDING_GATE[1] - LANDING_GATE[0]))
     spin = torch.nan_to_num(data.root_link_ang_vel_b.torch, nan=0.0).norm(dim=-1)
     speed = torch.nan_to_num(data.root_link_lin_vel_w.torch, nan=0.0).norm(dim=-1)
-    still = torch.exp(-((spin / 3.0) ** 2) - (speed / 0.5) ** 2)
+    # The wide half already pays a robot that is still catching itself.
+    still = 0.5 * torch.exp(-((spin / 3.0) ** 2) - (speed / 0.5) ** 2)
+    still += 0.5 * torch.exp(-((spin / 8.0) ** 2) - (speed / 1.5) ** 2)
     height = torch.exp(-(((trunk_height(env) - stand_z) / 0.04) ** 2))
     since = (env.common_step_counter - s.landed_step) * env.step_dt
     in_window = (s.landed_step >= 0.0) & (since < window_s) & touches_ground(env, "feet_ground_contact")
     stance = trunk_cos_tilt(env).clamp(min=0.0) * height * still
-    return turned * stance * in_window.float() * _launch_factor(s, launch_floor)
+    return _turn_done(s) * stance * in_window.float() * _launch_factor(s, launch_floor)
 
 
 def ready_stance(

@@ -138,6 +138,28 @@ def test_a_full_turn_after_the_toss_pays_one_in_the_wanted_direction_only(env, d
     assert _spin(env, 0.5, -10.0 * direction) == pytest.approx(0.0, abs=1e-5)  # no pay for a second turn
 
 
+def _touch_down(env, tilt, spin, turned=2.0 * math.pi):
+    s = flip_mdp.flip_state(env)
+    s.hold_s[:], s.best_turned[:], env.ground = 0.0, turned, True
+    env.episode_length_buf[:] = 50
+    env.data.projected_gravity_b = _wrap([[math.sin(tilt), 0.0, -math.cos(tilt)]])
+    env.data.root_link_ang_vel_b = _wrap([[0.0, spin, 0.0]])
+    paid = 0.0
+    for _ in range(20):
+        env.common_step_counter += 1
+        paid += flip_mdp.flip_touchdown(env, 0.115, launch_floor=1.0).item() * env.step_dt
+    return paid
+
+
+def test_touchdown_pays_once_for_an_upright_arrival_after_a_full_turn(env):
+    assert _touch_down(env, 0.0, 0.0) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("tilt,spin,turned,most", [(0.84, 0.0, 6.28, 0.1), (0.0, 12.0, 6.28, 0.15), (0.0, 0.0, 3.0, 0.0)])
+def test_touchdown_pays_little_when_tilted_spinning_or_not_turned(env, tilt, spin, turned, most):
+    assert _touch_down(env, tilt, spin, turned) <= most
+
+
 def test_rolling_on_the_ground_does_not_count_as_a_flip(env):
     flip_mdp.flip_state(env).hold_s[:] = 0.0
     env.ground = True
