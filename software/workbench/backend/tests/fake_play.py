@@ -59,6 +59,7 @@ SKILL = SCORE | {
         "kind": "hop",
         "success_rate": 0.98,
         "metrics": {"flew": 1.0, "landed": 0.98, "standing": 0.98, "height_cm": 3.1},
+        "things": ["ball"],
     },
 }
 

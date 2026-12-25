@@ -85,6 +85,7 @@ def prepare_skill(cfg, kind: str, repeat: bool) -> None:
         cfg.episode_length_s = 1.0e5
     if kind == "standup":
         _drop(cfg.curriculum, "ground_state_mix")
+        _drop(cfg.events, "lean")  # half fallen starts, which only help the training
         _get(cfg.events, "set_ground_state").params.update(
             face_down_prob=0.4, face_up_prob=0.4, sitting_prob=0.2, standing_prob=0.0
         )
@@ -93,7 +94,8 @@ def prepare_skill(cfg, kind: str, repeat: bool) -> None:
                 command.zero_command_prob = 1.0
     elif kind == "flip":
         toss = _get(cfg.events, "draw_toss") or _get(cfg.events, "backflip_launch_params")
-        toss.params["hold_range"] = (1.0, 2.0)
+        if toss is not None:  # only a robot that is thrown up by a plate has one
+            toss.params["hold_range"] = (1.0, 2.0)
     elif kind == "hop" and not repeat:
         command = _get(cfg.commands, "base_velocity") or _get(cfg.commands, "twist")
         command.delay_range_s = (HOP_AT_S, HOP_AT_S)
@@ -185,7 +187,7 @@ def run_skill(env, policy, robot, motions: Path, kind: str, seconds: float) -> d
         "push_seconds": 0.0,
         "walks": [],
         "pushes": [],
-        "skill": {"kind": kind, "success_rate": _share(done), "metrics": metrics},
+        "skill": {"kind": kind, "success_rate": _share(done), "metrics": metrics, "things": things},
     }
 
 

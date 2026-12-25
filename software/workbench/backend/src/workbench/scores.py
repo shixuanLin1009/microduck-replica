@@ -62,6 +62,8 @@ class SkillResult(BaseModel):
     success_rate: float
     # Shares of the robots, and medians such as the height of a jump, by name.
     metrics: dict[str, float]
+    # Objects in the scene, such as the ball to kick or the plate that throws the robot up.
+    things: list[str] = []
 
 
 class ScoreResult(BaseModel):

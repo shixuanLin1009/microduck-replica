@@ -1247,6 +1247,11 @@ export interface components {
             metrics: {
                 [key: string]: number;
             };
+            /**
+             * Things
+             * @default []
+             */
+            things: string[];
         };
         /** Snapshot */
         Snapshot: {
