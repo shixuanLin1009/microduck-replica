@@ -37,6 +37,7 @@ interface Props {
   onHover: (id: string | null) => void;
   scores: Scores | null;
   playback: Playback | null;
+  live: boolean;
 }
 
 /** How the training works, term by term. The same terms are pinned to the robot. */
@@ -125,7 +126,7 @@ function RewardList(props: Props) {
       ) : (
         <Text size="sm" c="dimmed">
           {measured ? '數字是訓練最後 50 輪的平均得分。' : '數字是權重。'}
-          錄下動作後會改成每一刻的分數。
+          {props.live ? '每一刻的分數只有播放錄影時才有。' : '錄下動作後會改成每一刻的分數。'}
         </Text>
       )}
       <Stack gap="sm" onPointerLeave={() => props.onHover(null)}>

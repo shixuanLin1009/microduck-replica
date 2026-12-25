@@ -6,14 +6,19 @@ import { RobotControls } from '../RobotControls';
 
 /** The simulation that is running now, with its controls over the picture. */
 export function LiveView({ view, left }: { view: View; left: number }) {
+  const controls = view.status === 'ready' && view.robot;
   return (
     <>
-      <div className="run-live" style={{ '--left': `${left}px` } as React.CSSProperties}>
+      <div
+        className="run-live"
+        data-controls={Boolean(controls)}
+        style={{ '--left': `${left}px` } as React.CSSProperties}
+      >
         <Picture view={view} className="run-live-picture" />
       </div>
-      {view.status === 'ready' && view.robot && (
+      {controls && (
         <Card withBorder className="run-controls">
-          <RobotControls robot={view.robot} />
+          <RobotControls robot={controls} />
         </Card>
       )}
     </>

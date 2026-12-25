@@ -157,7 +157,14 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
 
   const panels: Record<TabId, () => React.ReactNode> = {
     score: () => (
-      <ScoreList recording={recording} test={test} onTest={(name) => set({ test: name })} />
+      <ScoreList
+        recording={recording}
+        test={live ? null : test}
+        onTest={(name) => {
+          set({ test: name });
+          setLive(false); // the simulation stays open, and 即時操控 leads back to it
+        }}
+      />
     ),
     charts: () => (
       <RunCharts
@@ -181,8 +188,10 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
             marked={hovered ?? picked}
             onPick={pick}
             onHover={setHovered}
-            scores={points}
-            playback={playback}
+            // The recording stands still behind the live simulation.
+            scores={live ? null : points}
+            playback={live ? null : playback}
+            live={live}
           />
         )}
       </Loaded>

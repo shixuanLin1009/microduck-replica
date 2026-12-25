@@ -544,6 +544,10 @@
   inset: 0 0 0 calc(var(--left) + 8px);
 }
 
+.run-live[data-controls='true'] {
+  right: 340px;
+}
+
 .run-live-picture {
   display: block;
   width: 100%;
@@ -595,7 +599,8 @@
     background: var(--mantine-color-body);
   }
 
-  .run-live {
+  .run-live,
+  .run-live[data-controls='true'] {
     position: relative;
     inset: auto;
     order: 1;
