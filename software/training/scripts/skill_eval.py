@@ -237,6 +237,7 @@ def main() -> None:
         turned = torch.rad2deg(env._backflip_max)  # best single airborne arc
         out.update(
             median_turn_deg=round(turned.median().item()), full_turn_pct=pct(turned >= 330.0),
+            launched_standing_pct=pct(env._backflip_launch_gate > 0.5),
             landed_pct=pct((turned >= 330.0) & standing_end), standing_end_pct=pct(standing_end),
             apex_trunk_height_m=med(s["z"].max(0).values),
         )

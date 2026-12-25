@@ -76,7 +76,7 @@ def test_skills_use_feetechs_own_servo_fit():
     assert walk.articulation.actuators[0].json_path.endswith("/1910_m6.json")
 
 
-def _hop_env(vz, air, active=True, gz=-1.0):
+def _hop_env(vz, air, active=True, gz=-1.0, z=0.115):
     cmd = SimpleNamespace(
         active=torch.tensor([active]), best_speed=torch.zeros(1), best_flight=torch.zeros(1),
         settled=torch.zeros(1), landing_paid=torch.zeros(1, dtype=torch.bool),
@@ -84,11 +84,13 @@ def _hop_env(vz, air, active=True, gz=-1.0):
     robot = SimpleNamespace(data=SimpleNamespace(
         root_link_lin_vel_w=torch.tensor([[0.0, 0.0, vz]]),
         projected_gravity_b=torch.tensor([[0.0, 0.0, gz]]),
+        root_link_pos_w=torch.tensor([[0.0, 0.0, z]]),
     ))
     sensor = SimpleNamespace(data=SimpleNamespace(current_air_time=torch.tensor([air])))
 
     class Scene(dict):
         sensors = {"feet_ground_contact": sensor}
+        terrain = SimpleNamespace(env_origins=torch.zeros(1, 3))
 
     return SimpleNamespace(
         scene=Scene(robot=robot), step_dt=0.02, num_envs=1, device="cpu",
@@ -116,8 +118,8 @@ def test_hop_one_foot_down_is_not_flight():
     assert mdp.hop_flight_time_gain(_hop_env(vz=0.0, air=[0.2, 0.0])).item() == 0.0
 
 
-def _landing_payout(best_flight, gz, steps=40):
-    env = _hop_env(vz=0.0, air=[0.0, 0.0], active=False, gz=gz)
+def _landing_payout(best_flight, gz, z=0.115, steps=40):
+    env = _hop_env(vz=0.0, air=[0.0, 0.0], active=False, gz=gz, z=z)
     env.command_manager.get_term("twist").best_flight[:] = best_flight
     return [mdp.hop_landing(env).item() * 0.02 for _ in range(steps)]
 
@@ -128,9 +130,11 @@ def test_hop_landing_pays_once_after_settling():
     assert 13 <= next(i for i, p in enumerate(pay) if p > 0) <= 15  # after 0.3 s
 
 
-@pytest.mark.parametrize("best_flight,gz", [(0.0, -1.0), (0.1, 0.0)])
-def test_hop_landing_needs_a_jump_and_an_upright_robot(best_flight, gz):
-    assert sum(_landing_payout(best_flight, gz)) == 0.0
+@pytest.mark.parametrize(
+    "best_flight,gz,z", [(0.0, -1.0, 0.115), (0.1, 0.0, 0.115), (0.1, -1.0, 0.09)]
+)
+def test_hop_landing_needs_a_jump_and_a_robot_standing_tall(best_flight, gz, z):
+    assert sum(_landing_payout(best_flight, gz, z)) == 0.0
 
 
 def test_hop_takeoff_earns_no_more_than_a_crash_costs():
@@ -164,8 +168,9 @@ def test_flip_direction_mirrors_the_toss(direction):
 @pytest.mark.parametrize("direction,rate", [(1.0, -10.0), (-1.0, 10.0)])
 def test_flip_counts_only_its_own_direction(direction, rate, monkeypatch):
     monkeypatch.setattr(mdp, "_sensor_any_contact", lambda *a: torch.zeros(1, dtype=torch.bool))
-    env = SimpleNamespace(num_envs=1, device="cpu", step_dt=0.02, common_step_counter=1)
-    mdp.reset_backflip_launch_params(env, torch.arange(1), direction=direction)
+    env = SimpleNamespace(num_envs=1, device="cpu", step_dt=0.02, common_step_counter=1,
+                          episode_length_buf=torch.full((1,), 100))
+    mdp.reset_backflip_launch_params(env, torch.arange(1), hold_range=(1.0, 1.0), direction=direction)
 
     def asset(omega_y):
         return SimpleNamespace(data=SimpleNamespace(

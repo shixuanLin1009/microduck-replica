@@ -148,6 +148,8 @@ which is not a backflip. The gate reads the whole-body ``robot_ground_contact``
 sensor by name (``mdp._BACKFLIP_GROUND_SENSOR``) — and ``_sensor_any_contact``
 fails OPEN, so a renamed sensor silently disables the gate with no error. That
 name is asserted in ``tests/test_backflip_cfg.py``; keep it that way.
+  (Since closed for this repo: rotation before the toss no longer counts, see
+  mdp._update_backflip_accum. The paragraph below is upstream's original argument.)
   Known, bounded exposure: the plate is a separate entity, so standing on it is
   "airborne" by this sensor. A policy could in principle rock backward off the
   parked plate to bank rotation without flipping. It is bounded because the
@@ -670,7 +672,17 @@ def _apply_final_curriculum(cfg) -> None:
         del cfg.curriculum[name]
 
 
-def make_microduck_backflip_env_cfg(play: bool = False, forward: bool = False) -> ManagerBasedRlEnvCfg:
+# A stronger toss for the HD-1910 backflip, in simulation only. With Feetech's servo
+# fit a robot holding a fixed tuck turns about 240 deg in the box above and about
+# 350 deg in this one. The price: the plate sweeps 44-67 deg, more than a hand does,
+# and the robot lands at about 3.6 m/s, too hard for the real duck.
+STRONG_VZ_RANGE = (2.60, 3.00)
+STRONG_W0_RANGE = (7.0, 9.0)
+
+
+def make_microduck_backflip_env_cfg(
+    play: bool = False, forward: bool = False, strong_toss: bool = False
+) -> ManagerBasedRlEnvCfg:
     """Create the Microduck backflip environment configuration.
 
     ``forward=True`` is the front flip: the toss is mirrored and the rewards count
@@ -1121,6 +1133,7 @@ def make_microduck_backflip_env_cfg(play: bool = False, forward: bool = False) -
     # passed these sensors since its own 2026-08-21 crash; this env builds on
     # mjlab's make_velocity_env_cfg rather than the microduck one, so it
     # inherited neither the sensor list nor the _safe swap below.
+    cfg.terminations["hold_lost"] = TerminationTermCfg(func=microduck_mdp.backflip_hold_lost)
     cfg.terminations["nan_state"] = TerminationTermCfg(
         func=microduck_mdp.robot_state_is_nan,
         time_out=False,
@@ -1171,8 +1184,8 @@ def make_microduck_backflip_env_cfg(play: bool = False, forward: bool = False) -
             "hold_range":   HOLD_RANGE,
             "launch_range": LAUNCH_RANGE,
             "z0_range":     Z0_RANGE,
-            "vz_range":     VZ_RANGE,
-            "w0_range":     W0_RANGE,
+            "vz_range":     STRONG_VZ_RANGE if strong_toss else VZ_RANGE,
+            "w0_range":     STRONG_W0_RANGE if strong_toss else W0_RANGE,
             "direction":    -1.0 if forward else 1.0,
         },
     )

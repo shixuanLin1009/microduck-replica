@@ -17,6 +17,13 @@ class _FakeEnv:
         self.episode_length_buf = torch.zeros(num_envs, dtype=torch.long)
 
 
+def _in_flight(env):
+    """Past the hold: rotation only counts once the toss has started."""
+    microduck_mdp._backflip_state(env)
+    env.episode_length_buf[:] = 100
+    return env
+
+
 class _FakeEntity:
     """Records every write_root_link_*_to_sim call so tests can assert on it."""
 
@@ -461,7 +468,7 @@ def test_accum_backward_rotation_airborne_accumulates_but_grounded_does_not():
         num_envs=1,
         sensors={"robot_ground_contact": _FakeSensor(torch.zeros(1, 1))},
     )
-    microduck_mdp._backflip_state(airborne)
+    _in_flight(airborne)
     airborne.robot.data.root_link_ang_vel_b[:, 1] = -10.0
     microduck_mdp._update_backflip_accum(airborne, airborne.robot)
     assert float(airborne._backflip_accum[0]) > 0.0
@@ -470,10 +477,38 @@ def test_accum_backward_rotation_airborne_accumulates_but_grounded_does_not():
         num_envs=1,
         sensors={"robot_ground_contact": _FakeSensor(torch.ones(1, 1))},
     )
-    microduck_mdp._backflip_state(grounded)
+    _in_flight(grounded)
     grounded.robot.data.root_link_ang_vel_b[:, 1] = -10.0
     microduck_mdp._update_backflip_accum(grounded, grounded.robot)
     assert float(grounded._backflip_accum[0]) == 0.0
+
+
+def test_accum_ignores_rocking_on_the_plate_before_the_toss():
+    # The plate is not terrain, so a robot rocking on it is "airborne".
+    env = _in_flight(_FakeEnvWithScene(
+        num_envs=1, sensors={"robot_ground_contact": _FakeSensor(torch.zeros(1, 1))}
+    ))
+    env.robot.data.root_link_ang_vel_b[:, 1] = -10.0
+    env.episode_length_buf[:] = 0
+    for _ in range(50):
+        env.common_step_counter += 1
+        microduck_mdp._update_backflip_accum(env, env.robot)
+    assert float(env._backflip_max[0]) == 0.0
+
+
+@pytest.mark.parametrize("gz,contact,steps,lost", [
+    (-1.0, 0.0, 0, False),   # standing on the plate
+    (0.0, 0.0, 0, True),     # toppled during the hold
+    (-1.0, 1.0, 0, True),    # stepped off onto the floor
+    (0.0, 1.0, 100, False),  # the same after the toss is a flip and a landing
+])
+def test_hold_lost_ends_only_a_failed_hold(gz, contact, steps, lost):
+    env = _in_flight(_FakeEnvWithScene(
+        num_envs=1, sensors={"robot_ground_contact": _FakeSensor(torch.full((1, 1), contact))}
+    ))
+    env.robot.data.projected_gravity_b = torch.tensor([[0.0, 0.0, gz]])
+    env.episode_length_buf[:] = steps
+    assert bool(microduck_mdp.backflip_hold_lost(env)[0]) is lost
 
 
 def test_accum_forward_rotation_does_not_move_the_frontier():
@@ -483,7 +518,7 @@ def test_accum_forward_rotation_does_not_move_the_frontier():
         num_envs=1,
         sensors={"robot_ground_contact": _FakeSensor(torch.zeros(1, 1))},
     )
-    microduck_mdp._backflip_state(env)
+    _in_flight(env)
     env.robot.data.root_link_ang_vel_b[:, 1] = 10.0
     microduck_mdp._update_backflip_accum(env, env.robot)
     assert float(env._backflip_max[0]) == 0.0
@@ -497,7 +532,7 @@ def test_accum_sagittal_flatness_gates_a_sideways_tumble_to_zero():
     flat = _FakeEnvWithScene(
         num_envs=1, sensors={"robot_ground_contact": _FakeSensor(torch.zeros(1, 1))}
     )
-    microduck_mdp._backflip_state(flat)
+    _in_flight(flat)
     flat.robot.data.root_link_ang_vel_b[:, 1] = -10.0
     microduck_mdp._update_backflip_accum(flat, flat.robot)
     flat_delta = float(flat._backflip_accum[0])
@@ -506,7 +541,7 @@ def test_accum_sagittal_flatness_gates_a_sideways_tumble_to_zero():
     tumble = _FakeEnvWithScene(
         num_envs=1, sensors={"robot_ground_contact": _FakeSensor(torch.zeros(1, 1))}
     )
-    microduck_mdp._backflip_state(tumble)
+    _in_flight(tumble)
     tumble.robot.data.root_link_ang_vel_b[:, 1] = -10.0
     tumble.robot.data.root_link_quat_w[:] = torch.tensor(
         [[math.cos(math.pi / 4), math.sin(math.pi / 4), 0.0, 0.0]]
@@ -519,7 +554,7 @@ def test_progress_pays_zero_camping_and_positive_once_the_frontier_advances():
     env = _FakeEnvWithScene(
         num_envs=1, sensors={"robot_ground_contact": _FakeSensor(torch.zeros(1, 1))}
     )
-    microduck_mdp._backflip_state(env)
+    _in_flight(env)
     # Camping: zero angular velocity, any pose -- no rotation, so no pay.
     camped = microduck_mdp.backflip_progress(env)
     assert float(camped[0]) == 0.0
@@ -575,7 +610,7 @@ def _accum_env(num_envs=1):
         num_envs=num_envs,
         sensors={"robot_ground_contact": _FakeSensor(found)},
     )
-    microduck_mdp._backflip_state(env)
+    _in_flight(env)
     return env, found
 
 

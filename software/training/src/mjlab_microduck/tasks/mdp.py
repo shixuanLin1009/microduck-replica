@@ -7607,6 +7607,31 @@ def hop_flight_time_gain(
     return gain / max_flight_s / env.step_dt
 
 
+def _trunk_height(env: ManagerBasedRlEnv) -> torch.Tensor:
+    z = env.scene["robot"].data.root_link_pos_w[:, 2] - env.scene.terrain.env_origins[:, 2]
+    return torch.nan_to_num(z, nan=0.0)
+
+
+def hop_idle_stance(
+    env: ManagerBasedRlEnv,
+    command_name: str = "twist",
+    stand_z: float = 0.115,
+    height_std: float = 0.02,
+    pose_std: float = 0.2,
+) -> torch.Tensor:
+    """Stand tall in the default pose while the command says stand (0..1).
+
+    Without it the robot waits in the crouch it jumps from, legs apart and head
+    down, and stays there after landing: the loose standing terms barely mind.
+    """
+    cmd = env.command_manager.get_term(command_name)
+    robot = env.scene["robot"]
+    height = torch.exp(-(((_trunk_height(env) - stand_z) / height_std) ** 2))
+    err = _servo_joint_pos(env, robot) - _servo_default_joint_pos(env, robot)
+    pose = torch.exp(-torch.nan_to_num(err, nan=1.0).square().mean(dim=1) / pose_std**2)
+    return (~cmd.active).float() * height * pose
+
+
 def hop_landing(
     env: ManagerBasedRlEnv,
     command_name: str = "twist",
@@ -7615,8 +7640,9 @@ def hop_landing(
     min_flight_s: float = 0.04,
     settle_s: float = 0.3,
     min_cos: float = 0.94,
+    min_height: float = 0.10,
 ) -> torch.Tensor:
-    """Pay a jump once, after it has been landed: both feet down and upright for settle_s.
+    """Pay a jump once, after it has been landed: standing tall on both feet for settle_s.
 
     Proportional to the flight time of the jump. The first Hop training paid the
     whole jump at takeoff and learned to dive forward and crash; most of the
@@ -7625,6 +7651,7 @@ def hop_landing(
     cmd = env.command_manager.get_term(command_name)
     air = env.scene.sensors[sensor_name].data.current_air_time[:, :2]
     planted = (torch.nan_to_num(air, nan=1.0) <= 0).all(dim=1) & _hop_upright(env, min_cos)
+    planted = planted & (_trunk_height(env) > min_height)
     cmd.settled = torch.where(planted, cmd.settled + env.step_dt, torch.zeros_like(cmd.settled))
     due = (cmd.best_flight >= min_flight_s) & (cmd.settled >= settle_s) & ~cmd.landing_paid
     cmd.landing_paid = cmd.landing_paid | due
@@ -8165,11 +8192,16 @@ def _update_backflip_accum(env: ManagerBasedRlEnv, asset: Entity) -> None:
     airborne = None if contact is None else (~contact).float()
     if airborne is not None:
         delta = delta * airborne
+    # Nothing counts before the toss. The plate is not terrain, so a robot rocking
+    # on the parked plate is "airborne" here; an HD-1910 run farmed a full turn that
+    # way in 99% of episodes and never flipped.
+    tossed = (backflip_phase(env) != BACKFLIP_PHASE_HOLD).float()
+    delta = delta * tossed
     # Sagittal flatness gate: a sideways tumble is not a backflip.
     y_z = torch.nan_to_num(_lateral_axis_z(asset.data.root_link_quat_w), nan=1.0).abs()
     t = torch.clamp((_FLAT_ZERO - y_z) / (_FLAT_ZERO - _FLAT_FULL), 0.0, 1.0)
     delta = delta * (t * t * (3.0 - 2.0 * t))
-    accum = torch.clamp(env._backflip_accum + delta, min=0.0)   # clamp 1
+    accum = torch.clamp(env._backflip_accum + delta, min=0.0) * tossed   # clamp 1
     if airborne is not None:
         accum = accum * airborne                                # clamp 2
     env._backflip_accum = accum
@@ -8229,6 +8261,21 @@ def backflip_progress(
     _update_backflip_accum(env, asset)
     gate = _backflip_launch_gate(env, asset, hold_z, launch_gate_floor)
     return _backflip_pay(env, target_angle, max_paid_rate) * gate
+
+
+def backflip_hold_lost(
+    env: ManagerBasedRlEnv,
+    max_tilt_deg: float = 50.0,
+    asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+) -> torch.Tensor:
+    """Termination: toppled, or touched the floor, while waiting for the toss."""
+    asset: Entity = env.scene[asset_cfg.name]
+    up = -torch.nan_to_num(asset.data.projected_gravity_b[:, 2], nan=1.0)
+    lost = up < math.cos(math.radians(max_tilt_deg))
+    contact = _sensor_any_contact(env, _BACKFLIP_GROUND_SENSOR)
+    if contact is not None:
+        lost = lost | contact
+    return lost & (backflip_phase(env) == BACKFLIP_PHASE_HOLD)
 
 
 def backflip_hold_window(env: ManagerBasedRlEnv) -> torch.Tensor:

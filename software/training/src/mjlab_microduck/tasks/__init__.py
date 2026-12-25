@@ -119,7 +119,7 @@ for _skill, _make_cfg, _kw, _rl_cfg in (
     ("BallKickLeft", make_microduck_ball_kick_env_cfg, {"kick_foot": "left"}, MicroduckBallKickRlCfg),
     ("Hop", make_microduck_hop_env_cfg, {}, MicroduckHopRlCfg),
     ("Dance", make_microduck_expressive_env_cfg, {"motion": "Tremendous-V4"}, make_expressive_rl_cfg("Tremendous-V4")),
-    ("Backflip", make_microduck_backflip_env_cfg, {}, MicroduckBackflipRlCfg),
+    ("Backflip", make_microduck_backflip_env_cfg, {"strong_toss": True}, MicroduckBackflipRlCfg),
     ("FrontFlip", make_microduck_backflip_env_cfg, {"forward": True}, MicroduckBackflipRlCfg),
 ):
     register_mjlab_task(

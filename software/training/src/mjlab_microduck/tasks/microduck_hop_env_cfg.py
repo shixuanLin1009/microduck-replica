@@ -95,6 +95,9 @@ def make_microduck_hop_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     cfg.rewards["hop_landing"] = RewardTermCfg(
         func=microduck_mdp.hop_landing, weight=LANDING_WEIGHT
     )
+    cfg.rewards["hop_idle_stance"] = RewardTermCfg(
+        func=microduck_mdp.hop_idle_stance, weight=4.0
+    )
     # Divided by the control step, so one crash costs CRASH_COST in total.
     cfg.rewards["crash"] = RewardTermCfg(func=is_terminated, weight=-CRASH_COST / CONTROL_DT)
     cfg.rewards["hop_idle_airborne"] = RewardTermCfg(
