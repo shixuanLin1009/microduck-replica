@@ -81,19 +81,11 @@ The same program, `backend/src/workbench/in_engine/robot_test.py`, runs in Isaac
 
 This keeps the workbench running in the background, also after a restart of the PC, and opens it to your Tailscale devices at `http://<Tailscale IP>:8200/`. It needs no `sudo`. `./install-service.sh --remove` removes the service; run `loginctl disable-linger` too if nothing else needs your services while you are logged out. To try it without the service, run `./start.sh --tailscale`.
 
-To leave `:8200` out of the address, let Tailscale pass port 80 on. This needs `sudo` once, a free port 80, and stays set after a restart:
-
-```bash
-sudo tailscale serve --bg --tcp=80 tcp://localhost:8200
-```
-
-These visitors reach the workbench as `127.0.0.1`, so on this path Tailscale alone decides who gets in. `sudo tailscale serve --tcp=80 off` should undo it; `tailscale serve reset` also removes entries of other programs.
-
-The start page lists the projects on the PC, from `[[projects]]` in `workbench.toml`. The workbench passes their ports on to Tailscale as well, so those programs can stay on `127.0.0.1`.
+The menu of all services on the PC is a program of its own, in [`software/portal`](../portal/README.md). It keeps working when the workbench is stopped, and **切換服務** leads to it. Its README also says how to leave the port out of the address.
 
 ## Security
 
-There is no login. Your Tailscale devices, and people you shared the PC with in Tailscale, can start trainings and steer the simulation, **and can open the other listed projects**. Everyone else is refused, including devices on the same local network. Requests from other web sites and under unknown host names are refused too, and the 3D picture passes through the same checks.
+There is no login. Your Tailscale devices, and people you shared the PC with in Tailscale, can start trainings and steer the simulation. Everyone else is refused, including devices on the same local network. Requests from other web sites and under unknown host names are refused too, and the 3D picture passes through the same checks.
 
 ## How it is built
 

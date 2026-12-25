@@ -402,7 +402,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/projects": {
+    "/api/menu": {
         parameters: {
             query?: never;
             header?: never;
@@ -410,10 +410,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Projects
-         * @description Other projects' pages on this PC.
+         * Menu
+         * @description Where the menu of all services on this PC listens.
          */
-        get: operations["list_projects_api_projects_get"];
+        get: operations["menu_api_menu_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -653,6 +653,11 @@ export interface components {
             /** Skipped */
             skipped: boolean;
         };
+        /** MenuView */
+        MenuView: {
+            /** Port */
+            port: number | null;
+        };
         /** MetricSeries */
         MetricSeries: {
             /** Tag */
@@ -732,17 +737,6 @@ export interface components {
             closed: boolean;
             /** Volume Cm3 */
             volume_cm3: number | null;
-        };
-        /** ProjectView */
-        ProjectView: {
-            /** Name */
-            name: string;
-            /** Description */
-            description: string;
-            /** Port */
-            port: number;
-            /** Running */
-            running: boolean;
         };
         /**
          * Push
@@ -2020,7 +2014,7 @@ export interface operations {
             };
         };
     };
-    list_projects_api_projects_get: {
+    menu_api_menu_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -2035,7 +2029,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectView"][];
+                    "application/json": components["schemas"]["MenuView"];
                 };
             };
         };

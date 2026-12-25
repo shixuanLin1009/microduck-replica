@@ -1,7 +1,7 @@
 """HTTP interface. ``/api/docs`` lists every endpoint."""
 
 from collections.abc import AsyncIterator
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated
@@ -13,7 +13,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from .access import AccessMiddleware, forward
+from .access import AccessMiddleware
 from .config import WORKBENCH_DIR, Config
 from .engines import (
     ENGINE_LABELS,
@@ -34,7 +34,7 @@ from .runs import MetricSeries, RewardTerm, RunDetail, RunLibrary, RunSummary
 from .scores import Motion, Scorer, ScoreSettings, ScoreView
 from .snapshots import SnapshotStore, SnapshotView
 from .system import SystemStatus, read_system
-from .viewer import Command, Viewer, ViewerSettings, ViewerView, accepts
+from .viewer import Command, Viewer, ViewerSettings, ViewerView
 
 FRONTEND = WORKBENCH_DIR / "frontend" / "dist"
 
@@ -47,11 +47,8 @@ class EngineInfo(BaseModel):
     problem: str | None
 
 
-class ProjectView(BaseModel):
-    name: str
-    description: str
-    port: int
-    running: bool
+class MenuView(BaseModel):
+    port: int | None
 
 
 class RewardDefaults(BaseModel):
@@ -63,8 +60,7 @@ class RewardDefaults(BaseModel):
     terms: list[RewardTerm]
 
 
-def create_app(config: Config, frontend: Path = FRONTEND, tailscale: str | None = None) -> FastAPI:
-    """``tailscale`` is the address on which the other projects' pages are passed on."""
+def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
     config.server.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     runs = RunLibrary(config)
     launcher = make_launcher(config.server.launcher)
@@ -79,11 +75,7 @@ def create_app(config: Config, frontend: Path = FRONTEND, tailscale: str | None 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         jobs.start()
-        async with AsyncExitStack() as stack:
-            if tailscale:
-                for project in config.projects:
-                    await stack.enter_async_context(forward(tailscale, project.port))
-            yield
+        yield
         jobs.close()
 
     app = FastAPI(
@@ -274,13 +266,10 @@ def create_app(config: Config, frontend: Path = FRONTEND, tailscale: str | None 
             return Response(status_code=304, headers=headers)
         return Response(robot.glb(), media_type="model/gltf-binary", headers=headers)
 
-    @app.get("/api/projects")
-    def list_projects() -> list[ProjectView]:
-        """Other projects' pages on this PC."""
-        return [
-            ProjectView(**project.model_dump(), running=accepts(project.port))
-            for project in config.projects
-        ]
+    @app.get("/api/menu")
+    def menu() -> MenuView:
+        """Where the menu of all services on this PC listens."""
+        return MenuView(port=config.server.menu_port or None)
 
     @app.get("/api/models")
     def list_models() -> list[ModelFile]:

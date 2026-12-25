@@ -20,6 +20,8 @@ class ServerConfig(_Section):
     host: str = "127.0.0.1"
     port: int = 8200
     allowed_hosts: list[str] = []
+    # Where the menu of all services (software/portal) listens. 0 hides the link to it.
+    menu_port: int = Field(default=8100, ge=0, le=65535)
     state_dir: Path = Path("~/.local/state/microduck-workbench")
     launcher: Literal["auto", "systemd", "process"] = "auto"
 
@@ -85,22 +87,11 @@ class RobotConfig(_Section):
     model: Path = Path("software/training/src/mjlab_microduck/robot/microduck/robot_walk.xml")
 
 
-class ProjectConfig(_Section):
-    """Another project's web page on this PC, offered on the start page."""
-
-    name: str
-    description: str = ""
-    port: int = Field(ge=1, le=65535)
-
-
 class Config(_Section):
     server: ServerConfig = Field(default_factory=ServerConfig)
     engines: EnginesConfig = Field(default_factory=EnginesConfig)
     models: ModelsConfig = Field(default_factory=ModelsConfig)
     robot: RobotConfig = Field(default_factory=RobotConfig)
-    projects: list[ProjectConfig] = [
-        ProjectConfig(name="EBiM 機械手臂", description="EBiM-SN 2027 機器人競賽", port=8000)
-    ]
 
     def resolved(self) -> "Config":
         """Expand ``~`` and make relative paths start at the repository root."""
@@ -127,4 +118,5 @@ class Config(_Section):
 def load_config(path: Path | None = None) -> Config:
     path = path or WORKBENCH_DIR / "workbench.toml"
     data = tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    data.pop("projects", None)  # older files listed other services here; the menu does that now
     return Config.model_validate(data).resolved()

@@ -1,0 +1,21 @@
+# The services on the menu. The first start copies this file to services.toml, which git does not
+# track; make your changes there.
+# The menu reads the file again every few seconds, so it does not need a restart.
+#
+# port         where the service listens on this PC; its page must be at "/"
+# name, icon, description   what the menu shows (icon is an emoji)
+# pass_on      true: the service only listens on 127.0.0.1, so the menu passes the port on to your
+#              Tailscale devices. Leave it out when the service, or `tailscale serve`, does that.
+
+[[services]]
+name = "MicroDuck"
+icon = "🦆"
+description = "雙足機器人的訓練、評估和 3D 播放"
+port = 8200
+
+[[services]]
+name = "EBiM 機械手臂"
+icon = "🦾"
+description = "EBiM-SN 2027 機器人競賽"
+port = 8000
+pass_on = true

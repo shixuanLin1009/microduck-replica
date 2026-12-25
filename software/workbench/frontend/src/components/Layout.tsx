@@ -4,7 +4,7 @@ import { IconApps, IconChartLine, IconCube, IconHome, IconListDetails, IconPlus 
 import { useState } from 'react';
 import { Link, Outlet, useLocation, useMatch } from 'react-router';
 
-import { isActive, useJobs } from '../api/client';
+import { isActive, useJobs, useMenu } from '../api/client';
 
 const PAGES = [
   { to: '/home', label: '總覽', icon: IconHome },
@@ -17,6 +17,7 @@ export function Layout() {
   const [opened, { toggle, close }] = useDisclosure();
   const { pathname } = useLocation();
   const { data: jobs, isError } = useJobs();
+  const { data: menu } = useMenu();
   const active = jobs?.find(isActive);
   // One run fills the window. The menu opens over it, and its own choices are in the header.
   const run = useMatch('/runs/:runId') !== null;
@@ -76,13 +77,14 @@ export function Layout() {
             onClick={close}
           />
         ))}
-        <NavLink
-          component={Link}
-          to="/"
-          label="切換專案"
-          leftSection={<IconApps size={18} />}
-          mt="auto"
-        />
+        {menu?.port && (
+          <NavLink
+            href={`http://${window.location.hostname}:${menu.port}/`}
+            label="切換服務"
+            leftSection={<IconApps size={18} />}
+            mt="auto"
+          />
+        )}
       </AppShell.Navbar>
       <AppShell.Main>
         <Outlet context={slot} />

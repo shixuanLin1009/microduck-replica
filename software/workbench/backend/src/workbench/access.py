@@ -6,19 +6,13 @@ name at 127.0.0.1 (DNS rebinding) and reach this PC through the visitor's browse
 that a request does not come from another web site's page, is in ``app.py``.
 """
 
-import asyncio
-import contextlib
 import ipaddress
-import logging
 import socket
 import subprocess
-from collections.abc import AsyncIterator
 
 from starlette.requests import HTTPConnection
 from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
-
-log = logging.getLogger("uvicorn.error")
 
 # Every Tailscale device has an address in these ranges and a name below this domain. Tailscale
 # drops packets that use such an address but did not arrive through it.
@@ -73,34 +67,3 @@ class AccessMiddleware:
 
 def listen(address: str, port: int) -> socket.socket:
     return socket.create_server((address, port), backlog=2048)
-
-
-@contextlib.asynccontextmanager
-async def forward(address: str, port: int) -> AsyncIterator[None]:
-    """Pass connections to ``address`` on to the program at the same port of 127.0.0.1."""
-
-    async def copy(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        with contextlib.suppress(OSError):
-            while data := await reader.read(65536):
-                writer.write(data)
-                await writer.drain()
-            writer.write_eof()
-
-    async def connect(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        with contextlib.suppress(OSError), contextlib.closing(writer):
-            if not is_trusted_peer(writer.get_extra_info("peername")[0]):
-                return
-            inner_reader, inner_writer = await asyncio.open_connection("127.0.0.1", port)
-            with contextlib.closing(inner_writer):
-                await asyncio.gather(copy(reader, inner_writer), copy(inner_reader, writer))
-
-    try:
-        server = await asyncio.start_server(connect, address, port)
-    except OSError as error:
-        log.warning("Port %s is not passed on to Tailscale: %s", port, error)
-        yield
-        return
-    try:
-        yield
-    finally:
-        server.close()

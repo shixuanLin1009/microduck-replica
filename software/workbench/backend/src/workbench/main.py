@@ -21,7 +21,7 @@ def main() -> None:
     parser.add_argument(
         "--tailscale",
         action="store_true",
-        help="also open this and the other projects' pages to your Tailscale devices",
+        help="also open this page to your Tailscale devices",
     )
     args = parser.parse_args()
     try:
@@ -29,7 +29,7 @@ def main() -> None:
     except ValueError as error:
         parser.error(str(error))
     address = tailscale_address() if args.tailscale else None
-    app = create_app(config, tailscale=address)
+    app = create_app(config)
     if args.print_openapi:
         print(json.dumps(app.openapi(), indent=2, ensure_ascii=False))
         return

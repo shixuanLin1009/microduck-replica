@@ -241,11 +241,11 @@ export const useMotion = (id: string, file: string | null, test: string | null) 
 
 export type Motion = NonNullable<ReturnType<typeof useMotion>['data']>;
 
-export const useProjects = () =>
+export const useMenu = () =>
   useQuery({
-    queryKey: ['projects'],
-    queryFn: () => unwrap(client.GET('/api/projects')),
-    refetchInterval: 5000,
+    queryKey: ['menu'],
+    queryFn: () => unwrap(client.GET('/api/menu')),
+    staleTime: Infinity,
   });
 
 export const useModels = () =>

@@ -7,6 +7,8 @@ port = 8200
 # Extra host names the page may be opened under. Tailscale addresses and names ending in
 # .ts.net always work.
 allowed_hosts = []
+# The port of the menu of all services (software/portal). 0 hides the link to it.
+menu_port = 8100
 # Where jobs, logs and the database live.
 state_dir = "~/.local/state/microduck-workbench"
 # "auto" uses systemd user services when available, otherwise detached processes.
@@ -46,10 +48,3 @@ model = "software/training/src/mjlab_microduck/robot/microduck/robot_walk.xml"
 [models]
 # Searched for .3mf and .stl files, including subfolders. Files are only read.
 folders = ["../microduck-replica-cad"]
-
-# Other projects' pages on this PC, offered on the start page. Links use the address you opened
-# the workbench under, with this port.
-[[projects]]
-name = "EBiM 機械手臂"
-description = "EBiM-SN 2027 機器人競賽"
-port = 8000

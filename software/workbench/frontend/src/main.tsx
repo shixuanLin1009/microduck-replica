@@ -17,7 +17,6 @@ import { HomePage } from './pages/HomePage';
 import { JobPage } from './pages/JobPage';
 import { LogicPage } from './pages/LogicPage';
 import { NewJobPage } from './pages/NewJobPage';
-import { ProjectsPage } from './pages/ProjectsPage';
 import { RunPage } from './pages/RunPage';
 import { RunsPage } from './pages/RunsPage';
 
@@ -53,7 +52,7 @@ createRoot(document.getElementById('root')!).render(
         {/* As transitions, page changes would wait for a robot that is walking on the page. */}
         <BrowserRouter useTransitions={false}>
           <Routes>
-            <Route index element={<ProjectsPage />} />
+            <Route index element={<Navigate to="/home" replace />} />
             <Route element={<Layout />}>
               <Route path="home" element={<HomePage />} />
               <Route path="new" element={<NewJobPage />} />

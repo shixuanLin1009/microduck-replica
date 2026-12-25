@@ -1,4 +1,3 @@
-import socket
 import time
 
 import psutil
@@ -146,10 +145,3 @@ def test_missing_viser_is_explained(client, config):
     answer = client.post("/api/viewer", json=body(run_id))
     assert answer.status_code == 422 and "viser" in answer.json()["detail"]
     assert client.get("/api/viewer").json() is None
-
-
-def test_other_projects_are_listed(client, config):
-    with socket.create_server(("127.0.0.1", 0)) as server:
-        config.projects[0].port = server.getsockname()[1]
-        assert client.get("/api/projects").json()[0]["running"]
-    assert not client.get("/api/projects").json()[0]["running"]

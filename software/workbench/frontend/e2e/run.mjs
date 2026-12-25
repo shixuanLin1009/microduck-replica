@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 
 const PORT = 8297;
+const MENU = PORT + 1;
 const URL = `http://127.0.0.1:${PORT}`;
 const backend = resolve(import.meta.dirname, '../../backend');
 const work = mkdtempSync(join(tmpdir(), 'workbench-e2e-'));
@@ -33,15 +34,21 @@ writeFileSync(join(cad, 'wedge.stl'), `solid wedge\n${facets.join('\n')}\nendsol
 const config = join(work, 'workbench.toml');
 writeFileSync(
   config,
-  `[server]\nport = ${PORT}\nlauncher = "process"\nstate_dir = ${JSON.stringify(join(work, 'state'))}\n` +
+  `[server]\nport = ${PORT}\nlauncher = "process"\nmenu_port = ${MENU}\nstate_dir = ${JSON.stringify(join(work, 'state'))}\n` +
     engine('isaaclab', isaac) +
     engine('mjlab', join(work, 'mjlab')) +
-    // A port that nothing uses, so this project counts as not running.
-    `[[projects]]\nname = "EBiM 機械手臂"\nport = ${PORT + 1}\n` +
     `[models]\nfolders = [${JSON.stringify(cad)}]\n`,
 );
 
 const server = spawn(python, ['-m', 'workbench.main', '--config', config], { stdio: 'inherit' });
+// The menu of all services. Nothing uses the port of the second one, so it counts as not running.
+const services = join(work, 'services.toml');
+writeFileSync(
+  services,
+  `[[services]]\nname = "MicroDuck"\nport = ${PORT}\n[[services]]\nname = "EBiM 機械手臂"\nport = ${PORT + 2}\n`,
+);
+const portal = resolve(import.meta.dirname, '../../../portal/portal.py');
+const menu = spawn(python, ['-I', portal, '--port', String(MENU), '--services', services], { stdio: 'inherit' });
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM,
   // The parts page needs WebGL, also on a machine without a GPU.
@@ -100,8 +107,9 @@ try {
   await page.getByText('前面的訓練結束後就會開始').waitFor();
 
   await page.goto(URL);
+  await page.getByRole('link', { name: '切換服務' }).click();
   await page.getByText('還沒啟動').waitFor();
-  await shot('projects');
+  await shot('menu');
   await page.getByRole('link', { name: /MicroDuck/ }).click();
   await page.getByText('排隊中（1）').waitFor();
   await page.getByText(/第 \d+ 輪 \/ 400/).waitFor();
@@ -304,6 +312,7 @@ try {
   for (const { id, status } of await fetch(`${URL}/api/jobs`).then((r) => r.json(), () => [])) {
     if (status === 'running') await fetch(`${URL}/api/jobs/${id}/stop`, { method: 'POST' });
   }
+  menu.kill('SIGINT');
   server.kill('SIGINT');
   await new Promise((done) => server.once('exit', done));
   rmSync(work, { recursive: true, force: true });
