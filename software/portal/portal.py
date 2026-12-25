@@ -122,15 +122,20 @@ def make_server(address: str, port: int, path: Path) -> ThreadingHTTPServer:
             if wanted == "/pico.min.css":
                 return self.answer(200, (HERE / "pico.min.css").read_text("utf-8"), "text/css")
             if wanted not in ("/", "/services"):
-                return self.answer(404, "Not found")
+                # Such as a bookmark from when another service had this address.
+                return self.answer(302, "The menu is at /", location="/")
             body = render(path, f"[{host}]" if ":" in host else host)
             if wanted == "/":
                 body = (HERE / "page.html").read_text("utf-8").replace("<!--services-->", body)
             self.answer(200, body, "text/html")
 
-        def answer(self, status: int, text: str, kind: str = "text/plain") -> None:
+        def answer(
+            self, status: int, text: str, kind: str = "text/plain", location: str = ""
+        ) -> None:
             body = text.encode()
             self.send_response(status)
+            if location:
+                self.send_header("Location", location)
             self.send_header("Content-Type", f"{kind}; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")

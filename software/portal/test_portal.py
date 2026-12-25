@@ -68,7 +68,7 @@ class Menu(Files):
         self.write()
         self.assertEqual(self.get(host="pc.tail1.ts.net")[0], 200)
         self.assertEqual(self.get(host="evil.example")[0], 400)
-        self.assertEqual(self.get("/portal.py")[0], 404)
+        self.assertEqual(self.get("/portal.py")[0], 302)
         self.assertEqual(self.get("/pico.min.css")[0], 200)
         with mock.patch.object(portal, "is_trusted_peer", lambda _: False):
             self.assertEqual(self.get()[0], 403)
