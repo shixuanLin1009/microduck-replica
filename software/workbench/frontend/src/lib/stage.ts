@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 import type { Motion } from '../api/client';
-import { FEET, type Hint, type Place, TRUNK } from './anatomy';
+import { FEET, type Hint, JOINTS, type Place, TRUNK } from './anatomy';
 import { tilt } from './motion';
 import type { Playback } from './playback';
 
@@ -40,6 +40,8 @@ export interface Focus {
 export interface Pin {
   id: string;
   place: Place;
+  /** Its row in the list, while the list is on the page. */
+  row: () => Element | null;
   button: HTMLElement;
   line: SVGLineElement;
   dot: SVGCircleElement;
@@ -103,7 +105,8 @@ export class Stage {
   private motion: Motion | null = null;
   private playback: Playback | null = null;
   private pins: Pin[] = [];
-  private sides = new Map<string, 0 | 1>();
+  private jointDots: SVGCircleElement[] = [];
+  private rows = new Map<string, { middle: number; inView: boolean }>();
   private focus: Focus | null = null;
   /** The chosen term, or the one under the pointer. */
   private marked: string | null = null;
@@ -171,7 +174,6 @@ export class Stage {
       this.rest.set(body.name, body.matrix.clone());
     }
     this.feetPoints = FEET.map((foot) => solePoints(this.bodies.get(foot)));
-    this.arrangePins();
   }
 
   dispose() {
@@ -215,9 +217,11 @@ export class Stage {
     if (first) this.camera.position.copy(this.homeEye());
   }
 
-  setPins(pins: Pin[]) {
+  /** `jointDots` has one dot for each of the `JOINTS`. */
+  setPins(pins: Pin[], jointDots: SVGCircleElement[]) {
     this.pins = pins;
-    this.arrangePins();
+    this.jointDots = jointDots;
+    this.rows.clear();
   }
 
   /** The command and the actual speed are drawn all the time, to go with a list of tests. */
@@ -240,7 +244,7 @@ export class Stage {
     };
   }
 
-  /** Further away when the labels on both sides leave little room. */
+  /** Further away when the labels leave little room. */
   private homeEye() {
     const free = this.size.width - this.insets.left - 2 * LABEL_ROOM;
     const wanted = this.size.height * 0.36; // about the width of the robot in the picture
@@ -433,56 +437,56 @@ export class Stage {
     }
   }
 
-  /** Sides and order follow the usual view, so that few lines cross. */
-  private arrangePins() {
-    const eye = HOME.eye.clone().sub(HOME.target).setZ(0).normalize();
-    const right = new THREE.Vector3(-eye.y, eye.x, 0);
-    const spots = new Map(
-      this.pins.map(({ id, place }) => {
-        const spot = new THREE.Vector3(...place.offset);
-        const body = this.rest.get(place.body);
-        return [id, body ? spot.add(next.setFromMatrixPosition(body)) : spot];
-      }),
-    );
-    const across = [...this.pins].sort(
-      (a, b) => spots.get(a.id)!.dot(right) - spots.get(b.id)!.dot(right),
-    );
-    this.sides = new Map(across.map((pin, i) => [pin.id, i < across.length / 2 ? 0 : 1]));
-    this.pins = [...this.pins].sort((a, b) => spots.get(b.id)!.z - spots.get(a.id)!.z);
-  }
-
+  /** Every label stands beside its row in the list, with a line to its place on the robot. */
   private placePins() {
     const { width, height } = this.size;
-    const { left, top, bottom } = this.insets;
-    // Labels on both sides only fit beside a panel, not above one.
+    const { left, top } = this.insets;
+    // There is only room for a label beside a panel, not above one.
     const compact = left === 0;
-    for (const side of [0, 1]) {
-      const column = this.pins.filter((pin) => this.sides.get(pin.id) === side);
-      const room = height - top - bottom - 24;
-      const gap = Math.min(56, room / Math.max(1, column.length));
-      const start = top + 12 + (room - gap * column.length) / 2;
-      column.forEach((pin, i) => {
-        const { button, line, dot } = pin;
-        const spot = this.anchor(pin.place).project(this.camera);
-        const x = ((spot.x + 1) / 2) * width;
-        const y = ((1 - spot.y) / 2) * height;
-        const mode = !this.marked ? '' : this.marked === pin.id ? 'on' : 'off';
-        const shown = !compact || mode === 'on';
-        const wide = button.offsetWidth;
-        const buttonX = compact ? 8 : side ? width - wide - 16 : left + 16;
-        const buttonY = compact ? top + 8 : start + i * gap;
-        button.style.transform = `translate(${buttonX}px, ${buttonY}px)`;
-        button.style.visibility = shown ? '' : 'hidden';
-        line.style.visibility = shown ? '' : 'hidden';
-        for (const element of [button, line, dot]) element.dataset.mode = mode;
-        line.setAttribute('x1', String(side && !compact ? buttonX : buttonX + wide));
-        line.setAttribute('y1', String(buttonY + button.offsetHeight / 2));
-        line.setAttribute('x2', String(x));
-        line.setAttribute('y2', String(y));
-        dot.setAttribute('cx', String(x));
-        dot.setAttribute('cy', String(y));
-      });
-    }
+    const picture = this.canvas.getBoundingClientRect();
+    this.pins.forEach((pin, i) => {
+      const { button, line, dot } = pin;
+      const spot = this.anchor(pin.place).project(this.camera);
+      const x = ((spot.x + 1) / 2) * width;
+      const y = ((1 - spot.y) / 2) * height;
+      const mode = !this.marked ? '' : this.marked === pin.id ? 'on' : 'off';
+      const row = pin.row();
+      if (row) {
+        const box = row.getBoundingClientRect();
+        const list = row.closest('.run-panel')!.getBoundingClientRect();
+        const middle = (box.top + box.bottom) / 2;
+        this.rows.set(pin.id, { middle: middle - picture.top, inView: middle > list.top && middle < list.bottom });
+      }
+      // While one term is explained the list is gone, so the labels stay where they were.
+      const { middle, inView } = this.rows.get(pin.id) ?? { middle: top + 28 + i * 34, inView: true };
+      const shown = compact ? mode === 'on' : inView;
+      const buttonX = compact ? 8 : left + 16;
+      const buttonY = compact ? top + 8 : middle - button.offsetHeight / 2;
+      button.style.transform = `translate(${buttonX}px, ${buttonY}px)`;
+      // A dot without a label stays, because the part can still be clicked.
+      for (const element of [button, line]) element.style.visibility = shown ? '' : 'hidden';
+      for (const element of [button, line, dot]) element.dataset.mode = mode;
+      line.setAttribute('x1', String(buttonX + button.offsetWidth));
+      line.setAttribute('y1', String(buttonY + button.offsetHeight / 2));
+      line.setAttribute('x2', String(x));
+      line.setAttribute('y2', String(y));
+      dot.setAttribute('cx', String(x));
+      dot.setAttribute('cy', String(y));
+    });
+    this.placeJoints();
+  }
+
+  /** A term about the joints has a dot on every one of them. */
+  private placeJoints() {
+    const pin = this.marked ? this.pins.find(({ id }) => id === this.marked) : this.pins[0];
+    const shown = (this.marked || this.pins.length === 1) && pin?.place.parts === JOINTS;
+    this.jointDots.forEach((dot, i) => {
+      dot.style.visibility = shown ? '' : 'hidden';
+      if (!shown) return;
+      const spot = this.anchor({ body: JOINTS[i]!, offset: [0, 0, 0], parts: null }).project(this.camera);
+      dot.setAttribute('cx', String(((spot.x + 1) / 2) * this.size.width));
+      dot.setAttribute('cy', String(((1 - spot.y) / 2) * this.size.height));
+    });
   }
 
   private listenForClicks() {

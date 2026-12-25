@@ -18,6 +18,8 @@ const LEFT_LEG = ['yaw2roll', 'hip_l', 'upper_leg_left', 'leg', 'ankle_left'];
 const RIGHT_LEG = ['bearing_roll', 'hip_l_2', 'upper_leg_right', 'leg_2', 'ankle_right'];
 const LEGS = [...LEFT_LEG, ...RIGHT_LEG];
 const HEAD = ['neck', 'neck_pitch', 'yaw_roll_motion', 'jaw_soft'];
+/** The policy controls one joint at the start of each of these. */
+export const JOINTS = [...LEGS, ...HEAD];
 
 const place = (
   body: string,
@@ -39,14 +41,15 @@ const PLACES: [RegExp, Place][] = [
   [/foot|feet/, place('ankle_left', [0, 0, 0], FEET, 'feet')],
   [/head_pose_bias/, place('neck', [0, 0, 0.02], HEAD)],
   [/head/, place('jaw_soft', [0, 0, 0.02], HEAD)],
+  [/^body_(pose|command)/, place(TRUNK, [0, 0, 0.03], [TRUNK], 'tilt')],
   [/hip/, place('hip_l_2', [0, 0, 0], ['yaw2roll', 'hip_l', 'bearing_roll', 'hip_l_2'])],
   [/angular_momentum/, place(TRUNK, [0, 0, -0.02], null)],
   [/dof_pos_limits/, place('hip_l', [0, 0, 0], LEGS)],
   [/self_collision/, place('upper_leg_left', [0, -0.01, 0], LEGS)],
-  [/action/, place('upper_leg_right', [0, 0, 0], LEGS)],
-  [/joint_vel/, place('leg_2', [0, 0, 0], [...LEGS, ...HEAD])],
-  [/friction|armature/, place('upper_leg_left', [0, 0, 0], [...LEGS, ...HEAD])],
-  [/joint|encoder/, place('leg', [0, 0, 0], [...LEGS, ...HEAD])],
+  [/action/, place('upper_leg_right', [0, 0, 0], JOINTS)],
+  [/joint_vel/, place('leg_2', [0, 0, 0], JOINTS)],
+  [/friction|armature/, place('upper_leg_left', [0, 0, 0], JOINTS)],
+  [/joint|encoder/, place('leg', [0, 0, 0], JOINTS)],
   [/imu|ang_vel/, place(TRUNK, [-0.02, 0, -0.015], [TRUNK])],
   [/gravity/, place(TRUNK, [0, 0, 0.02], [TRUNK], 'tilt')],
   [/mass/, place(TRUNK, [0.02, 0.03, 0.02], null)],

@@ -25,6 +25,9 @@ const NOTES: Partial<Record<Layer, string>> = {
   events: '訓練時每個環境的物理參數和初始狀態都不同，讓策略更能轉移到實機。',
 };
 
+/** The tooltip of a row leaves the label on the robot's side visible [CSS px]. */
+const BESIDE_LABEL = 214;
+
 const isReward = (term: Term): term is Reward => 'kind' in term;
 
 /** The terms that are pinned to the robot in a layer. */
@@ -177,10 +180,11 @@ function Row(props: Props & { term: Term | Reward; changed?: boolean }) {
   const measured = props.recipe.rewards.some((r) => r.contribution !== null);
   const values = scores?.terms.get(term.name);
   return (
-    <PlainTerm term={term} position="right">
+    <PlainTerm term={term} position="right" offset={BESIDE_LABEL}>
       <button
         type="button"
         className="run-row run-term"
+        data-term={term.name}
         data-kind={reward?.kind}
         data-marked={marked === term.name}
         onClick={() => onPick(term.name)}

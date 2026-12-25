@@ -4,11 +4,12 @@ import type { ReactElement, ReactNode } from 'react';
 import { type Term, termEnglish, termMeaning, termTitle } from '../lib/terms';
 
 /** What an academic name means in plain words, shown while the mouse or the focus is on it. */
-export function Plain(props: { text: ReactNode; position?: FloatingPosition; children: ReactElement }) {
+export function Plain(props: { text: ReactNode; position?: FloatingPosition; offset?: number; children: ReactElement }) {
   return (
     <Tooltip
       label={props.text}
       position={props.position}
+      offset={props.offset}
       multiline
       maw={300}
       openDelay={200}
@@ -20,11 +21,12 @@ export function Plain(props: { text: ReactNode; position?: FloatingPosition; chi
 }
 
 /** The same for a term, with its names in papers and in the code. */
-export function PlainTerm(props: { term: Term; position?: FloatingPosition; children: ReactElement }) {
+export function PlainTerm(props: { term: Term; position?: FloatingPosition; offset?: number; children: ReactElement }) {
   const { term } = props;
   return (
     <Plain
       position={props.position}
+      offset={props.offset}
       text={
         <>
           <Text size="sm" fw={600}>

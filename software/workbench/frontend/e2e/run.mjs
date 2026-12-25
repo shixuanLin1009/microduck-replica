@@ -177,6 +177,12 @@ try {
   await shot('plain');
   await page.getByText('Observation', { exact: true }).click();
   await page.locator('.run-pins button', { hasText: '關節位置' }).waitFor();
+  await page.waitForTimeout(500);
+  const middle = async (selector) => {
+    const box = await page.locator(selector, { hasText: '關節位置' }).boundingBox();
+    return box.y + box.height / 2;
+  };
+  assert(Math.abs((await middle('.run-term')) - (await middle('.run-pins button'))) < 1.5, 'the label is not beside its row');
 
   await page.goto(`${URL}/runs`);
   await page.getByText('0.04 m/s／2%').waitFor();

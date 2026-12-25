@@ -182,7 +182,7 @@
   display: flex;
   gap: 8px;
   align-items: center;
-  height: 32px;
+  height: 28px;
   padding: 0 10px;
   font-size: 13px;
   background: var(--run-card);
@@ -440,10 +440,6 @@
   animation: run-pop 0.2s;
 }
 
-.run-reading[data-beside-pins='true'] {
-  right: 216px;
-}
-
 .run-reading b {
   display: block;
   font-size: 20px;
@@ -669,8 +665,7 @@
     width: 150px;
   }
 
-  .run-reading,
-  .run-reading[data-beside-pins='true'] {
+  .run-reading {
     top: 8px;
     right: 8px;
     max-width: 190px;

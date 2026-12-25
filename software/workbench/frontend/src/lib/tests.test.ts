@@ -21,5 +21,8 @@ test('terms of both engines have a place on the robot', () => {
   expect(placeOf('foot_slip').hint).toBe('feet');
   expect(placeOf('head_pose_bias').body).toBe('neck');
   expect(placeOf('randomize_head_com').body).toBe('jaw_soft');
+  expect(placeOf('body_pose_commands').hint).toBe('tilt');
+  expect(placeOf('velocity_commands').hint).toBe('speed');
+  expect(placeOf('actions').parts).toHaveLength(14);
   expect(placeOf('a_new_term').body).toBe(TRUNK);
 });

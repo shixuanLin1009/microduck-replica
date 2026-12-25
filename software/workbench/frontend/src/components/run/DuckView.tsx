@@ -4,7 +4,7 @@ import { IconPlayerPauseFilled, IconPlayerPlayFilled } from '@tabler/icons-react
 import { type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
 import type { Motion } from '../../api/client';
-import { placeOf } from '../../lib/anatomy';
+import { JOINTS, placeOf } from '../../lib/anatomy';
 import { formatNumber } from '../../lib/metrics';
 import type { Scores } from '../../lib/motion';
 import { type Playback, useFrame, usePlaying, useSpeed } from '../../lib/playback';
@@ -108,10 +108,12 @@ export function DuckView(props: Props) {
       pinned.map(({ name }, i) => ({
         id: name,
         place: placeOf(name),
+        row: () => document.querySelector(`.run-term[data-term="${CSS.escape(name)}"]`),
         button: layer.querySelectorAll('button')[i]!,
         line: layer.querySelectorAll('line')[i]!,
         dot: layer.querySelectorAll('circle')[i]!,
       })),
+      [...layer.querySelectorAll<SVGCircleElement>('.run-joints circle')],
     );
   }, [stage, pinned]);
 
@@ -132,7 +134,9 @@ export function DuckView(props: Props) {
   const first = useRef(true);
   useEffect(() => {
     // The first picture already shows the whole robot.
-    if (stage && !(first.current && !picked)) stage.flyTo(picked ? placeOf(picked) : null);
+    const place = picked ? placeOf(picked) : null;
+    // What is about all joints is seen best with the whole robot in the picture.
+    if (stage && !(first.current && !picked)) stage.flyTo(place?.parts === JOINTS ? null : place);
     first.current = false;
   }, [stage, picked]);
 
@@ -148,11 +152,16 @@ export function DuckView(props: Props) {
               <circle r={4.5} />
             </g>
           ))}
+          <g className="run-joints">
+            {JOINTS.map((body) => (
+              <circle key={body} r={4} />
+            ))}
+          </g>
         </svg>
         {pinned.map((t, i) => {
           const values = props.scores?.terms.get(t.name);
           return (
-            <PlainTerm key={t.name} term={t}>
+            <PlainTerm key={t.name} term={t} position="right">
               <button
                 type="button"
                 tabIndex={-1} // the same terms are buttons in the panel
@@ -183,7 +192,7 @@ export function DuckView(props: Props) {
         </div>
       )}
       {reading && state === 'ready' && (picked || props.showCommand) && (
-        <ReadingCard reading={reading} level={term?.params.target_height} besidePins={terms.length > 0} />
+        <ReadingCard reading={reading} level={term?.params.target_height} />
       )}
       {motion && playback ? (
         <Timeline key={motion.test} {...props} motion={motion} playback={playback} />
@@ -194,10 +203,10 @@ export function DuckView(props: Props) {
   );
 }
 
-function ReadingCard(props: { reading: Reading; level: unknown; besidePins: boolean }) {
+function ReadingCard(props: { reading: Reading; level: unknown }) {
   const [value, label, legend] = describe(props.reading, props.level);
   return (
-    <div className="run-reading" data-beside-pins={props.besidePins}>
+    <div className="run-reading">
       <b className="tabular">{value}</b>
       {label}
       <div>{legend}</div>
