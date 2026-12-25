@@ -40,7 +40,7 @@ export function SourcePicker({ children }: { children: (source: Source) => React
         .filter((run, i) => i < RECENT_RUNS || `run:${run.id}` === chosen)
         .map((run) => ({
           value: `run:${run.id}`,
-          label: `${run.name}（${formatTime(run.started_at)}）`,
+          label: `${run.name}（${run.engine_label}，${formatTime(run.started_at)}）`,
         })),
     },
   ];

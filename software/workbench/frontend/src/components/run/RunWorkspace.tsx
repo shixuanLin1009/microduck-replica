@@ -32,7 +32,7 @@ import { scoreMotion } from '../../lib/motion';
 import { Playback } from '../../lib/playback';
 import { sortTests } from '../../lib/tests';
 import { formatTime } from '../../lib/time';
-import { Loaded, showError } from '../common';
+import { EngineBadge, Loaded, showError } from '../common';
 import { RunCharts } from '../RunCharts';
 import { SavedCode } from '../SavedCode';
 import { DuckView } from './DuckView';
@@ -301,6 +301,12 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
         style={phone ? undefined : { width: tab.width }}
       >
         <div key={tab.id} className="run-panel-body">
+          {/* The header of a phone has no room for it. */}
+          {phone && (
+            <Group mb="sm">
+              <EngineBadge engine={summary.engine} name={summary.name} />
+            </Group>
+          )}
           {panels[tab.id]()}
         </div>
       </section>
@@ -403,7 +409,16 @@ function HeaderBar(props: {
           const run = byId.get(option.value)!;
           return (
             <div>
-              <Text size="sm">{run.name}</Text>
+              <Group gap="xs" wrap="nowrap" justify="space-between">
+                <Text size="sm" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                  {run.name}
+                </Text>
+                <EngineBadge engine={run.engine} name={run.name} />
+              </Group>
+              {/* Many runs share a name, such as those of the different skills. */}
+              <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+                {run.task ?? run.experiment}
+              </Text>
               <Text size="xs" c="dimmed">
                 {run.iteration?.toLocaleString('en-US') ?? '–'} 輪・{formatTime(run.updated_at)}
               </Text>
@@ -411,6 +426,7 @@ function HeaderBar(props: {
           );
         }}
       />
+      {!phone && <EngineBadge engine={summary.engine} name={summary.name} />}
       {checkpoint && (
         <Select
           aria-label="檢查點"

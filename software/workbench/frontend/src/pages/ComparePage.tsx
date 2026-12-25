@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router';
 
 import { fetchRun } from '../api/client';
 import { ChangesView } from '../components/ChangesView';
-import { Loaded } from '../components/common';
+import { engineLabel, engineOf, Loaded } from '../components/common';
 import { MAX_SERIES } from '../components/MetricChart';
 import { type ChartRun, RunCharts } from '../components/RunCharts';
 
@@ -61,8 +61,11 @@ function Changes({ runs }: { runs: ChartRun[] }) {
   );
   const [before, setBefore] = useState(sorted[0]!.id);
   const [after, setAfter] = useState(sorted[1]!.id);
-  const data = sorted.map((run) => ({ value: run.id, label: run.name }));
-  const sameEngine = before.split('~')[0] === after.split('~')[0];
+  const data = sorted.map((run) => ({
+    value: run.id,
+    label: `${run.name}（${engineLabel(engineOf(run.id))}）`,
+  }));
+  const sameEngine = engineOf(before) === engineOf(after);
   return (
     <Stack>
       <Group>

@@ -2,7 +2,7 @@ import { Anchor, Button, Group, Stack, Text } from '@mantine/core';
 import { Link } from 'react-router';
 
 import { isActive, type Job, useJobs, useRuns } from '../api/client';
-import { Loaded, Section, StatusBadge, StopButton } from '../components/common';
+import { EngineBadge, Loaded, Section, StatusBadge, StopButton } from '../components/common';
 import { JobProgress } from '../components/JobProgress';
 import { RunTable } from '../components/RunTable';
 import { SystemPanel } from '../components/SystemPanel';
@@ -23,6 +23,7 @@ function JobRow({ job }: { job: Job }) {
         <Text size="xs" c="dimmed" visibleFrom="xs">
           {formatTime(job.ended_at ?? job.created_at)}
         </Text>
+        <EngineBadge engine={job.settings.engine} />
         <StatusBadge status={job.status} />
         <StopButton job={job} />
       </Group>
@@ -50,6 +51,7 @@ export function HomePage() {
                       <Anchor component={Link} to={`/jobs/${active.id}`} fw={600}>
                         {active.name}
                       </Anchor>
+                      <EngineBadge engine={active.settings.engine} />
                       <StatusBadge status={active.status} />
                     </Group>
                     <JobProgress job={active} />

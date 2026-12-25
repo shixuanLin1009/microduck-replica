@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { type Run, type Schemas, useScores } from '../api/client';
 import { formatNumber, formatPercent } from '../lib/metrics';
 import { formatTime } from '../lib/time';
+import { EngineBadge } from './common';
 
 const scoreText = (summary: Schemas['ScoreSummary'] | null | undefined) =>
   summary
@@ -22,12 +23,13 @@ export function RunTable(props: {
     scores?.find((s) => s.settings.checkpoint.run_id === id && s.summary)?.summary;
   if (runs.length === 0) return <Text c="dimmed">還沒有訓練紀錄。</Text>;
   return (
-    <Table.ScrollContainer minWidth={900}>
+    <Table.ScrollContainer minWidth={980}>
       <Table highlightOnHover verticalSpacing="xs">
         <Table.Thead>
           <Table.Tr>
             {onToggle && <Table.Th w={40} aria-label="選取" />}
             <Table.Th>名稱</Table.Th>
+            <Table.Th>引擎</Table.Th>
             <Table.Th>任務</Table.Th>
             <Table.Th className="numeric">輪數</Table.Th>
             <Table.Th className="numeric">最後獎勵</Table.Th>
@@ -52,9 +54,9 @@ export function RunTable(props: {
                 <Anchor component={Link} to={`/runs/${run.id}`} size="sm" fw={600}>
                   {run.name}
                 </Anchor>
-                <Text size="xs" c="dimmed">
-                  {run.engine_label}
-                </Text>
+              </Table.Td>
+              <Table.Td>
+                <EngineBadge engine={run.engine} name={run.name} />
               </Table.Td>
               <Table.Td>
                 <Text size="sm">{run.task ?? run.experiment}</Text>

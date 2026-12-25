@@ -1,9 +1,9 @@
-import { Alert, Badge, Button, Card, Center, Group, Loader, Modal, Stack, Text } from '@mantine/core';
+import { Alert, Badge, Button, Card, Center, Group, Loader, Modal, Stack, Text, Tooltip } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import type { ReactNode } from 'react';
 
-import { errorMessage, isActive, type Job, useStopJob } from '../api/client';
+import { type EngineId, errorMessage, isActive, type Job, useStopJob } from '../api/client';
 
 const STATUS: Record<Job['status'], { label: string; color: string }> = {
   queued: { label: '排隊中', color: 'gray' },
@@ -17,9 +17,36 @@ const STATUS: Record<Job['status'], { label: string; color: string }> = {
 export function StatusBadge({ status }: { status: Job['status'] }) {
   const { label, color } = STATUS[status];
   return (
-    <Badge color={color} variant="light">
+    <Badge color={color} variant="light" style={{ flexShrink: 0 }}>
       {label}
     </Badge>
+  );
+}
+
+const ENGINES: Record<EngineId, { label: string; color: string }> = {
+  isaaclab: { label: 'Isaac Lab', color: 'indigo' },
+  mjlab: { label: 'mjlab', color: 'orange' },
+};
+
+export const engineLabel = (engine: EngineId) => ENGINES[engine].label;
+
+/** The first part of a run's id is its engine. */
+export const engineOf = (runId: string) => runId.split('~')[0] as EngineId;
+
+/** Which program trains. `name` is the run's: some are named after settings taken from the other one. */
+export function EngineBadge({ engine, name = '' }: { engine: EngineId; name?: string }) {
+  const { label, color } = ENGINES[engine];
+  const copied = engine === 'isaaclab' && /mjlab/i.test(name);
+  return (
+    <Tooltip
+      label={`訓練軟體是 ${label}。${copied ? '名稱裡的 mjlab 是指獎勵設定照 mjlab 版。' : ''}`}
+      multiline
+      maw={280}
+    >
+      <Badge color={color} variant="light" size="sm" tt="none" style={{ flexShrink: 0 }} styles={{ label: { overflow: 'visible' } }}>
+        {label}
+      </Badge>
+    </Tooltip>
   );
 }
 

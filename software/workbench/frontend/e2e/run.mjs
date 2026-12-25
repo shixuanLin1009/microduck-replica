@@ -163,6 +163,13 @@ try {
   await page.getByRole('button', { name: '播放', exact: true }).click();
   await shot('score');
 
+  // The engine is beside the name, also where another run is chosen.
+  await page.locator('.header-slot').getByText('Isaac Lab', { exact: true }).waitFor();
+  await page.getByRole('combobox', { name: '訓練紀錄' }).click();
+  await page.getByRole('option').getByText('Isaac Lab', { exact: true }).first().waitFor();
+  await shot('choose-run');
+  await page.keyboard.press('Escape');
+
   // Click a part of the training logic: its explanation, and the same mark on the robot.
   await tab('訓練邏輯').click();
   await page.locator('.run-term', { hasText: '線速度追蹤' }).click();
@@ -208,7 +215,7 @@ try {
   await page.locator('.run-joint[data-marked="true"]', { hasText: 'right_ankle' }).waitFor();
 
   await page.goto(`${URL}/runs`);
-  await page.getByText('0.04 m/s／2%').waitFor();
+  await page.getByText('0.04 m/s／2%').first().waitFor();
   await page.getByRole('checkbox', { name: /slow_airtime/ }).check();
   await page.getByRole('checkbox', { name: /baseline_smoke/ }).check();
   await page.getByRole('link', { name: '比較 2 筆' }).click();

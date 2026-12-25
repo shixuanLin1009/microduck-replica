@@ -14,7 +14,7 @@ import { useMemo, useState } from 'react';
 
 import { fetchMetrics } from '../api/client';
 import { canonicalTag, formatNumber, groupTags, metricTitle, smooth } from '../lib/metrics';
-import { Loaded } from './common';
+import { EngineBadge, engineOf, Loaded } from './common';
 import { type Line, MetricChart, SERIES_COLORS } from './MetricChart';
 
 export interface ChartRun {
@@ -105,6 +105,7 @@ export function RunCharts(props: {
                 aria-hidden
               />
               <Text size="sm">{run.name}</Text>
+              <EngineBadge engine={engineOf(run.id)} name={run.name} />
             </Group>
           ))}
         </Group>

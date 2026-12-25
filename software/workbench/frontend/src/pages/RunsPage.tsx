@@ -25,7 +25,7 @@ export function RunsPage() {
       <Group>
         <TextInput
           aria-label="篩選"
-          placeholder="用名稱或任務篩選"
+          placeholder="用名稱、引擎或任務篩選"
           value={filter}
           onChange={(event) => setFilter(event.currentTarget.value)}
           style={{ flex: 1, maxWidth: 360 }}
@@ -45,7 +45,7 @@ export function RunsPage() {
         {(all) => (
           <RunTable
             runs={all.filter((run) =>
-              `${run.name} ${run.task} ${run.experiment}`.toLowerCase().includes(words),
+              `${run.name} ${run.engine_label} ${run.task} ${run.experiment}`.toLowerCase().includes(words),
             )}
             selected={selected}
             onToggle={toggle}
