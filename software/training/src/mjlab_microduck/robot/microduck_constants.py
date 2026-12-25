@@ -18,6 +18,8 @@ MICRODUCK_WALK_XML: Path = _ROBOT_DIR / "robot_walk.xml"
 MICRODUCK_ALLCOLLISIONS_XML: Path = _ROBOT_DIR / "robot_allcollisions.xml"
 # 70mm / 15g ball prop for the BallKick task.
 MICRODUCK_BALL_XML: Path = _ROBOT_DIR / "ball.xml"
+# Launcher plate prop ("the operator's hands") for the flip tasks.
+MICRODUCK_LAUNCHER_XML: Path = _ROBOT_DIR / "launcher.xml"
 # Roller-skate model: 14 actuated joints + passive wheel hinges (passive_*wheel).
 MICRODUCK_ALLCOLLISIONS_ROLLERS_XML: Path = _ROBOT_DIR / "robot_allcollisions_rollers.xml"
 # Backlash models: every servo joint gets an unactuated passive_<joint>_backlash
@@ -56,6 +58,10 @@ def get_walk_rollers_spec() -> mujoco.MjSpec:
 
 def get_ball_spec() -> mujoco.MjSpec:
     return mujoco.MjSpec.from_file(str(MICRODUCK_BALL_XML))
+
+
+def get_launcher_spec() -> mujoco.MjSpec:
+    return mujoco.MjSpec.from_file(str(MICRODUCK_LAUNCHER_XML))
 
 
 def get_backlash_spec() -> mujoco.MjSpec:
@@ -232,6 +238,14 @@ MICRODUCK_ROLLERS_BACKLASH_ROBOT_CFG = EntityCfg(
 MICRODUCK_BALL_CFG = EntityCfg(
     spec_fn=get_ball_spec,
     init_state=EntityCfg.InitialStateCfg(pos=(0.3, 0.0, 0.035)),
+)
+
+# Launcher plate of the flip tasks. A step event rewrites its pose every control
+# step; this init pose (slab resting on the floor) is what `play` shows before the
+# first reset, so keep it equal to the flip env's Z0_RANGE.
+MICRODUCK_LAUNCHER_CFG = EntityCfg(
+    spec_fn=get_launcher_spec,
+    init_state=EntityCfg.InitialStateCfg(pos=(0.0, 0.0, 0.01)),
 )
 
 # Roller skate robot: the 4 passive wheel joints (passive_*wheel) have no XML

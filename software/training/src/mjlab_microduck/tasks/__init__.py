@@ -1,3 +1,6 @@
+from copy import deepcopy
+from dataclasses import replace
+
 from mjlab.tasks.registry import register_mjlab_task
 from mjlab.tasks.velocity.rl import VelocityOnPolicyRunner
 
@@ -68,8 +71,18 @@ from .microduck_roulade_env_cfg import (
     MicroduckRouladeRlCfg,
 )
 from .backlash import make_backlash_variant
+from .microduck_backflip_env_cfg import (
+    MicroduckBackflipRlCfg,
+    make_microduck_backflip_env_cfg,
+)
+from .microduck_expressive_env_cfg import (
+    make_expressive_rl_cfg,
+    make_microduck_expressive_env_cfg,
+)
+from .microduck_hop_env_cfg import MicroduckHopRlCfg, make_microduck_hop_env_cfg
 from .microduck_hd1910_env_cfg import (
     MicroduckHD1910RlCfg,
+    apply_hd1910,
     make_microduck_hd1910_velocity_env_cfg,
 )
 from .microduck_balance_env_cfg import (
@@ -92,6 +105,32 @@ for _terrain, _rough in (("Flat", False), ("Rough", True)):
         env_cfg=make_microduck_hd1910_velocity_env_cfg(rough=_rough),
         play_env_cfg=make_microduck_hd1910_velocity_env_cfg(play=True, rough=_rough),
         rl_cfg=MicroduckHD1910RlCfg,
+        runner_cls=MicroduckOnPolicyRunner,
+    )
+
+# Feetech versions of the skills. Rewards and observations are those of the base
+# task; only the robot differs. Dance and Backflip come from unmerged branches of
+# pollen-robotics/microduck_rl (expressive-motions, feat/backflip); Hop and
+# FrontFlip exist only here.
+for _skill, _make_cfg, _kw, _rl_cfg in (
+    ("StandUp", make_microduck_standup_env_cfg, {}, MicroduckStandUpRlCfg),
+    ("BallKickRight", make_microduck_ball_kick_env_cfg, {"kick_foot": "right"}, MicroduckBallKickRlCfg),
+    ("BallKickLeft", make_microduck_ball_kick_env_cfg, {"kick_foot": "left"}, MicroduckBallKickRlCfg),
+    ("Hop", make_microduck_hop_env_cfg, {}, MicroduckHopRlCfg),
+    ("Dance", make_microduck_expressive_env_cfg, {"motion": "Tremendous-V4"}, make_expressive_rl_cfg("Tremendous-V4")),
+    ("Backflip", make_microduck_backflip_env_cfg, {}, MicroduckBackflipRlCfg),
+    ("FrontFlip", make_microduck_backflip_env_cfg, {"forward": True}, MicroduckBackflipRlCfg),
+):
+    register_mjlab_task(
+        task_id=f"Mjlab-{_skill}-Flat-MicroDuck-HD1910",
+        env_cfg=apply_hd1910(_make_cfg(**_kw)),
+        play_env_cfg=apply_hd1910(_make_cfg(play=True, **_kw)),
+        rl_cfg=replace(
+            deepcopy(_rl_cfg),
+            experiment_name=f"microduck_hd1910_{_skill.lower()}",
+            run_name="hd1910_m6_luwu",
+            logger="tensorboard",
+        ),
         runner_cls=MicroduckOnPolicyRunner,
     )
 

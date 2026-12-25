@@ -768,6 +768,8 @@ def body_ang_vel_at_height(
     asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
     tilt_full_deg: float | None = None,
     tilt_zero_deg: float = 45.0,
+    height_full_max: float | None = None,
+    height_zero_max: float | None = None,
 ) -> torch.Tensor:
     """Trunk ``sum(ω_xy²)`` penalty gated by trunk z (and optionally tilt).
 
@@ -776,6 +778,15 @@ def body_ang_vel_at_height(
     ``height_high``. Same formula as mjlab's body_angular_velocity_penalty
     (world-frame ω_xy, z-rotation free) but returns the gated POSITIVE cost;
     use a negative weight.
+
+    ``height_full_max``/``height_zero_max`` (optional, both or neither) add a
+    CEILING to that band: full cost up to ``height_full_max``, zero at and
+    above ``height_zero_max``, smoothstep between. The lower gate alone is a
+    FLOOR — everything above ``height_high`` pays full cost — which is wrong
+    for any task that goes airborne: a backflip's entire flight is metres
+    above ``height_high``, so "damp the arrival" silently became "damp the
+    maneuver", and a rotating robot passes any tilt gate twice per revolution.
+    A ceiling makes the gate an actual arrival WINDOW around standing height.
 
     ``tilt_full_deg`` (optional but STRONGLY recommended): additionally gate
     by tilt — full cost only when tilt ≤ tilt_full_deg, zero when
@@ -787,6 +798,11 @@ def body_ang_vel_at_height(
     tilt gate, the approach TO vertical is free; only residual wobble
     AROUND vertical (the overshoot→tip→retry oscillation) is damped.
     """
+    if (height_full_max is None) != (height_zero_max is None):
+        raise ValueError(
+            "body_ang_vel_at_height: height_full_max and height_zero_max must be "
+            "given together (an upper band needs both edges)"
+        )
     asset = env.scene[asset_cfg.name]
     ang_vel = asset.data.body_link_ang_vel_w[:, asset_cfg.body_ids, :].squeeze(1)
     cost = torch.sum(torch.square(ang_vel[:, :2]), dim=1)
@@ -795,6 +811,13 @@ def body_ang_vel_at_height(
     )
     t = torch.clamp((z - height_low) / max(height_high - height_low, 1e-6), 0.0, 1.0)
     gate = t * t * (3.0 - 2.0 * t)
+    if height_full_max is not None and height_zero_max is not None:
+        u = torch.clamp(
+            (height_zero_max - z) / max(height_zero_max - height_full_max, 1e-6),
+            0.0,
+            1.0,
+        )
+        gate = gate * (u * u * (3.0 - 2.0 * u))
     if tilt_full_deg is not None:
         quat = asset.data.root_link_quat_w
         cos_tilt = 1.0 - 2.0 * (quat[:, 1] ** 2 + quat[:, 2] ** 2)
@@ -4475,6 +4498,31 @@ def event_param_curriculum(
     return torch.tensor(float(first_val) if isinstance(first_val, (int, float)) else 0.0)
 
 
+def reward_param_curriculum(
+    env: ManagerBasedRlEnv,
+    env_ids: torch.Tensor,
+    reward_name: str,
+    param_stages: list[dict],
+) -> torch.Tensor:
+    """Mutate a reward term's params at scheduled steps.
+
+    Mirror of ``event_param_curriculum`` for rewards. Uses the live
+    RewardManager term cfg via ``get_term_cfg``, since ``env.cfg.rewards`` is a
+    deepcopy and writing to it is a silent no-op (AGENTS.md).
+    ``param_stages``: list of ``{step: int, params: dict}``, shallow-merged at
+    the latest matching stage.
+    """
+    del env_ids
+    reward_cfg = env.reward_manager.get_term_cfg(reward_name)
+    current = param_stages[0]["params"]
+    for stage in param_stages:
+        if env.common_step_counter >= stage["step"]:
+            current = stage["params"]
+    reward_cfg.params.update(current)
+    first_val = next(iter(current.values()))
+    return torch.tensor(float(first_val) if isinstance(first_val, (int, float)) else 0.0)
+
+
 def face_down_prob_curriculum(
     env: ManagerBasedRlEnv,
     env_ids: torch.Tensor,
@@ -7424,3 +7472,1799 @@ def balance_nonfoot_contact(env):
     if found is None:
         raise ValueError("Balance requires the non-foot ground contact sensor")
     return (found.reshape(env.num_envs, -1) > 0).any(dim=1)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Hop task (microduck_hop_env_cfg.py): one jump in place per trigger.
+#
+# Command: twist = [trigger, 0, 0], held at 1 for `hop_s`, 0 = stand still. This
+# is the open-loop form the robot runtime already plays for one-shot skills
+# (command [1, 0, 0] for the skill's duration, then the unwind command [0, 0, 0]).
+#
+# Both jump rewards pay the INCREASE of a per-trigger best value, not the value
+# itself: holding or repeating a jump inside one trigger pays nothing more, so
+# there is no per-step jackpot to farm. They are divided by step_dt, so a term's
+# weight is its total payout for one saturated jump.
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+class HopCommand(UniformVelocityCommand):
+    """Trigger latch: stand for a random delay, trigger for hop_s, recover, repeat."""
+
+    def __init__(self, cfg, env: ManagerBasedRlEnv):
+        super().__init__(cfg, env)
+        n, dev = self.num_envs, self.device
+        self.time = torch.zeros(n, device=dev)       # s since this cycle started
+        self.delay = torch.zeros(n, device=dev)      # s of standing before the trigger
+        self.best_speed = torch.zeros(n, device=dev)   # m/s, this trigger
+        self.best_flight = torch.zeros(n, device=dev)  # s, this trigger
+
+    @property
+    def command(self) -> torch.Tensor:
+        return self.vel_command_b
+
+    @property
+    def active(self) -> torch.Tensor:
+        return self.vel_command_b[:, 0] > 0.5
+
+    def _start_cycle(self, env_ids: torch.Tensor) -> None:
+        lo, hi = self.cfg.delay_range_s
+        self.time[env_ids] = 0.0
+        self.delay[env_ids] = lo + (hi - lo) * torch.rand(len(env_ids), device=self.device)
+        self.best_speed[env_ids] = 0.0
+        self.best_flight[env_ids] = 0.0
+        self.vel_command_b[env_ids] = 0.0
+
+    def compute(self, dt: float) -> None:
+        self.time += dt
+        done = (self.time >= self.delay + self.cfg.hop_s + self.cfg.recover_s).nonzero().flatten()
+        if len(done) > 0:
+            self._start_cycle(done)
+        on = (self.time >= self.delay) & (self.time < self.delay + self.cfg.hop_s)
+        self.vel_command_b[:, 0] = on.float()
+
+    def reset(self, env_ids: torch.Tensor | None) -> dict:
+        if env_ids is None:
+            env_ids = torch.arange(self.num_envs, device=self.device)
+        if len(env_ids) > 0:
+            self._start_cycle(env_ids)
+        return {}
+
+    def _resample_command(self, env_ids: torch.Tensor) -> None:
+        pass  # the cycle clock in compute() owns the command
+
+    def _update_command(self) -> None:
+        pass
+
+    def _update_metrics(self) -> None:
+        pass
+
+
+@_dataclass(kw_only=True)
+class HopCommandCfg(UniformVelocityCommandCfg):
+    class_type: type = HopCommand
+    delay_range_s: tuple[float, float] = (0.4, 1.2)
+    hop_s: float = 0.8
+    recover_s: float = 1.5
+
+    def build(self, env: ManagerBasedRlEnv) -> "HopCommand":
+        return HopCommand(self, env)
+
+
+def _hop_upright(env: ManagerBasedRlEnv, min_cos: float) -> torch.Tensor:
+    g = env.scene["robot"].data.projected_gravity_b
+    return torch.nan_to_num(-g[:, 2], nan=-1.0) > min_cos
+
+
+def _both_feet_flight_time(env: ManagerBasedRlEnv, sensor_name: str) -> torch.Tensor:
+    """Seconds since the LAST foot left the ground; 0 while either foot touches."""
+    air = env.scene.sensors[sensor_name].data.current_air_time
+    return torch.nan_to_num(air[:, :2], nan=0.0).min(dim=1).values
+
+
+def hop_takeoff_speed_gain(
+    env: ManagerBasedRlEnv,
+    command_name: str = "twist",
+    max_speed: float = 1.0,
+    min_cos: float = 0.87,
+) -> torch.Tensor:
+    """Pay the increase of the best upward trunk speed of this trigger.
+
+    The discovery term: a fast rise from a crouch already pays before the feet
+    leave the ground. Saturates at max_speed (1.0 m/s is a 5 cm ballistic jump).
+    """
+    cmd = env.command_manager.get_term(command_name)
+    vz = torch.nan_to_num(env.scene["robot"].data.root_link_lin_vel_w[:, 2], nan=0.0)
+    ok = cmd.active & _hop_upright(env, min_cos)
+    speed = torch.where(ok, vz.clamp(0.0, max_speed), torch.zeros_like(vz))
+    gain = (speed - cmd.best_speed).clamp(min=0.0)
+    cmd.best_speed = torch.maximum(cmd.best_speed, speed)
+    return gain / max_speed / env.step_dt
+
+
+def hop_flight_time_gain(
+    env: ManagerBasedRlEnv,
+    command_name: str = "twist",
+    sensor_name: str = "feet_ground_contact",
+    max_flight_s: float = 0.2,
+    min_cos: float = 0.87,
+) -> torch.Tensor:
+    """Pay the increase of the longest two-foot flight of this trigger.
+
+    Flight time, not trunk height: rising onto straight legs lifts the trunk
+    without leaving the ground. A ballistic flight of t rises g*t^2/8 (0.13 s = 2 cm).
+    """
+    cmd = env.command_manager.get_term(command_name)
+    flight = _both_feet_flight_time(env, sensor_name).clamp(max=max_flight_s)
+    flight = torch.where(cmd.active & _hop_upright(env, min_cos), flight, torch.zeros_like(flight))
+    gain = (flight - cmd.best_flight).clamp(min=0.0)
+    cmd.best_flight = torch.maximum(cmd.best_flight, flight)
+    return gain / max_flight_s / env.step_dt
+
+
+def hop_idle_airborne(
+    env: ManagerBasedRlEnv,
+    command_name: str = "twist",
+    sensor_name: str = "feet_ground_contact",
+) -> torch.Tensor:
+    """Cost (>= 0): fraction of feet off the ground while the command says stand."""
+    cmd = env.command_manager.get_term(command_name)
+    air = env.scene.sensors[sensor_name].data.current_air_time[:, :2]
+    return (~cmd.active).float() * (torch.nan_to_num(air, nan=0.0) > 0).float().mean(dim=1)
+
+
+def horizontal_speed_l2(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """Cost (>= 0): squared horizontal trunk speed, for in-place tasks."""
+    v = torch.nan_to_num(env.scene["robot"].data.root_link_lin_vel_w[:, :2], nan=0.0)
+    return v.square().sum(dim=1).clamp(max=10.0)
+
+
+def hop_progress(env: ManagerBasedRlEnv, command_name: str = "twist") -> torch.Tensor:
+    """Critic-only: what is left to earn in this trigger (time, best speed, best flight)."""
+    cmd = env.command_manager.get_term(command_name)
+    return torch.stack([cmd.time - cmd.delay, cmd.best_speed, cmd.best_flight * 5.0], dim=1)
+# ─────────────────────────────────────────────────────────────────────────────
+# BACKFLIP — launcher plate ("the operator's hands")
+#
+# The plate is a prop whose motion is PRESCRIBED, not simulated: a mode="step"
+# event rewrites its root pose and velocity every control step from these
+# kinematics. Three phases per env:
+#   HOLD   — parked at z0, still; the robot stands on it, with no cue that the
+#            launch is coming (the policy must react to what it feels).
+#   LAUNCH — constant acceleration: vertical velocity ramps 0 → vz and pitch
+#            rate 0 → w0 over t_launch. A ramp, NOT a step change in velocity:
+#            a plate that jumped straight to vz would make the contact solver
+#            accelerate the robot to launch speed inside one step, i.e. an
+#            impulsive infinite-jerk kick through the legs with an |a_z| spike
+#            that models nothing about a hand.
+#   GONE   — teleported to BACKFLIP_GONE_POS with zero velocity. Removal is
+#            TIME-based: a plate coasting at constant vz while the robot
+#            decelerates under gravity would keep pushing it forever, so
+#            waiting for contact loss would never fire.
+# ─────────────────────────────────────────────────────────────────────────────
+
+BACKFLIP_PHASE_HOLD = 0
+BACKFLIP_PHASE_LAUNCH = 1
+BACKFLIP_PHASE_GONE = 2
+
+# Where the plate is parked once it is out of the episode, as an offset from the
+# env origin: (dx, dy, z).
+#
+# ABOVE the floor and off to one side — NOT below it. Parking below an infinite
+# ``terrain_type="plane"`` is not absence, it is maximal PENETRATION: a box 3 m
+# under the plane is 3 m inside the floor half-space, so MuJoCo generates a
+# contact for every plate corner on every substep. Measured on CPU with this
+# geometry, timestep and decimation: 4 spurious contacts per env for most of
+# every episode (4 of nconmax=50 burned), and the solver ejecting the 50 kg
+# plate from z=-3.000 to z=-1.950 at 59 m/s within a single control step before
+# the step event teleports it back. Nothing collided with the robot at 3 m of
+# clearance, but that margin shrinks with decimation, which is the wrong way for
+# a safety margin to scale.
+#
+# The z is the mechanism: at +5 m the plate's underside is ~5 m above the ground
+# plane and ~4.1 m above the apex of the measured flight envelope (0.9 m), so
+# nothing in any env can reach it and there is nothing beneath it to penetrate.
+# Gravity is the only force acting on it there, and it is re-zeroed every
+# control step (2 mm of free fall per step). The lateral offset is
+# defence-in-depth: on an infinite plane NO (x, y) is "off the terrain", so
+# lateral placement cannot be the safety argument — but 5 m puts the plate 7 m
+# diagonally from its own robot, and (with the usual env_spacing=2.0 grid) at
+# the CENTRE of a grid cell rather than over a neighbouring env's origin.
+BACKFLIP_GONE_POS = (5.0, 5.0, 5.0)
+
+
+def backflip_plate_sweep_deg(w0: float, t_launch: float) -> float:
+    """Degrees of pitch the plate SWEEPS under the robot's feet during the flick.
+
+    THE QUANTITY NOBODY WAS WATCHING. The launch ramps the plate's pitch rate
+    from 0 to ``w0`` over ``t_launch`` at constant angular acceleration, so the
+    swept angle is the area under that ramp:
+
+        sweep = 0.5 * w0 * t_launch          [rad]
+
+    It is a pure function of the two knobs — no simulation needed, which is why
+    it belongs in the docstring of every box that quotes them.
+
+    WHY IT MATTERS. A hand tossing an object sweeps 30-40 deg: it imparts an
+    impulse and lets go. A surface that sweeps 90 deg under the feet is not a
+    hand, it is a catapult paddle levering the robot over — the feet cannot stay
+    on it, the rotation is transferred by TIPPING rather than by a push, and the
+    launch attitude is destroyed by the launch itself. The user described the
+    result as the robot "taking something like a force that makes it rotate".
+    A shipped box of ``w0`` 18-24 with ``t_launch`` 0.14-0.16 swept 72-110 deg.
+
+    THE TRADE THIS EXPOSES. For a given ``w0`` the only lever is a shorter
+    flick, and shortening it raises BOTH the angular acceleration
+    (``w0 / t_launch``) and the linear one (``vz / t_launch``) — which is what
+    makes a short flick land hard and, past some point, simply slip out from
+    under the soles. So ``t_launch`` cannot be trimmed on this formula alone;
+    every candidate has to be re-measured
+    (``scripts/backflip_envelope.py --box-check``).
+    """
+    return math.degrees(0.5 * w0 * t_launch)
+
+
+def backflip_plate_kinematics(
+    t: torch.Tensor,
+    t_hold: torch.Tensor,
+    t_launch: torch.Tensor,
+    z0: torch.Tensor,
+    vz: torch.Tensor,
+    w0: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Prescribed plate motion at time ``t`` (seconds since episode start).
+
+    Returns ``(z, pitch, vz_t, w_t, phase)``, each shaped like ``t``. ``pitch``
+    is the plate's rotation about the lateral (+y) axis. ``w0`` is the public
+    "backward-flick strength" knob: ``w0 > 0`` MEANS "the flick that drives
+    the robot BACKWARD (a backflip)" — but the returned ``pitch``/``w_t`` are
+    NEGATIVE for a positive ``w0``, not positive. That sign flip is
+    deliberate and lives here so every caller only ever reasons about
+    "w0 > 0 = backward":  this codebase's own convention (see
+    ``set_random_ground_state``'s ``face_down``/``face_up`` quaternions) is
+    that +90 deg rotation about +y = face-down = a FORWARD roll, and -90 deg
+    about +y = face-up = a BACKWARD roll. A backward flick must therefore
+    rotate the plate (and, via sole friction, the robot) about +y by a
+    NEGATIVE angle, so ``w_t``/``pitch`` run negative while ``w0`` stays
+    positive in the caller-facing sign.
+
+    Bug history: an earlier version returned ``pitch``/``w_t`` POSITIVE for
+    positive ``w0`` (i.e. ``a_ang = w0 / t_launch``), which actually drives
+    the robot FORWARD (nose-down/face-down), not backward — the opposite of
+    the docstring's own claim at the time. Caught by an independent
+    orientation trace (the robot's local +z axis in world coordinates at
+    ~90 deg of accumulated rotation) in the Task 3 flip-envelope probe; see
+    ``docs/backflip_envelope_results.md``. Fixed by negating ``a_ang``.
+    ``phase`` is one of the BACKFLIP_PHASE_* constants.
+    """
+    t_launch = torch.clamp(t_launch, min=1e-4)
+    t_rel = t - t_hold                      # < 0 during hold
+    in_hold = t_rel < 0.0
+    # epsilon: t - t_hold can round a hair past t_launch in float32 at the exact
+    # ramp-completion instant; inclusion ensures the endpoint is part of LAUNCH.
+    in_launch = (~in_hold) & (t_rel < t_launch + 1e-6)
+    gone = ~(in_hold | in_launch)
+
+    # Constant-acceleration ramp over [0, t_launch].
+    # torch.minimum(torch.maximum(...)) replaces torch.clamp(..., max=Tensor) which
+    # raises TypeError when min is float and max is Tensor in torch 2.9.1+.
+    tau = torch.minimum(torch.maximum(t_rel, torch.zeros_like(t_rel)), t_launch)
+    a_lin = vz / t_launch
+    # NEGATED: w0 > 0 is the caller-facing "backward" knob, but a backward
+    # roll is a NEGATIVE rotation about +y in this codebase's convention
+    # (see docstring). Do not remove this minus sign without re-reading it.
+    a_ang = -w0 / t_launch
+    z_ramp = z0 + 0.5 * a_lin * tau * tau
+    pitch_ramp = 0.5 * a_ang * tau * tau
+    vz_ramp = a_lin * tau
+    w_ramp = a_ang * tau
+
+    zero = torch.zeros_like(t)
+    z = torch.where(in_hold, z0, z_ramp)
+    pitch = torch.where(in_hold, zero, pitch_ramp)
+    vz_t = torch.where(in_hold, zero, vz_ramp)
+    w_t = torch.where(in_hold, zero, w_ramp)
+
+    z = torch.where(gone, torch.full_like(z, BACKFLIP_GONE_POS[2]), z)
+    pitch = torch.where(gone, zero, pitch)
+    vz_t = torch.where(gone, zero, vz_t)
+    w_t = torch.where(gone, zero, w_t)
+
+    phase = torch.where(
+        in_hold,
+        torch.full_like(t, BACKFLIP_PHASE_HOLD, dtype=torch.long),
+        torch.where(
+            in_launch,
+            torch.full_like(t, BACKFLIP_PHASE_LAUNCH, dtype=torch.long),
+            torch.full_like(t, BACKFLIP_PHASE_GONE, dtype=torch.long),
+        ),
+    )
+    return z, pitch, vz_t, w_t, phase
+
+
+def _backflip_state(env: ManagerBasedRlEnv) -> tuple:
+    """Per-env launch parameters and rotation accounting (lazily created).
+
+    Mirrors _roulade_state: buffers hang off the env, are created on first use,
+    and are cleared per-env on reset (reset_backflip_launch_params). Nothing
+    here may survive an episode boundary.
+    """
+    if not hasattr(env, "_backflip_t_hold"):
+        # These lazy defaults are NOT don't-cares. mjlab does not reset before
+        # the viewer's first episode (ManagerBasedRlEnv.__init__ never resets,
+        # and mjlab/viewer/base.py calls env.reset() only on the RESET action),
+        # so `uv run play` runs a whole first episode on whatever is here plus
+        # the model's compiled qpos. The previous values (t_hold=0, vz=0, w0=0,
+        # z0=0.15) made that episode nonsense: phase left HOLD at t=0, the
+        # plate hovered motionless at 0.15 m — above the compiled trunk height
+        # of 0.12, i.e. THROUGH the robot's body — for 0.1 s and then
+        # teleported away without ever launching. A user reported exactly that
+        # ("the plate is stuck in the middle of the robot, not under its
+        # feet"). They now describe a plausible mid-box toss instead.
+        z = torch.zeros(env.num_envs, device=env.device)
+        env._backflip_t_hold = torch.full_like(z, 1.0)
+        env._backflip_t_launch = torch.full_like(z, 0.24)
+        env._backflip_z0 = torch.full_like(z, 0.01)
+        env._backflip_vz = torch.full_like(z, 2.4)
+        env._backflip_w0 = torch.full_like(z, 5.5)
+        env._backflip_accum = z.clone()
+        env._backflip_max = z.clone()
+        env._backflip_paid = z.clone()
+        # Global step at which this env FIRST touched the terrain after its
+        # launch, or -1 while it has not. Drives backflip_landing's fixed
+        # payout window; see that function. Not part of the returned tuple, so
+        # the `*_, max_accum, paid` unpacking elsewhere stays valid.
+        env._backflip_land_step = torch.full_like(z, -1.0)
+        # Launch-posture quality, latched at HOLD -> LAUNCH; -1 = not yet
+        # latched. See _backflip_launch_gate. Not in the returned tuple, so the
+        # `*_, max_accum, paid` unpacking elsewhere stays valid.
+        env._backflip_launch_gate = torch.full_like(z, -1.0)
+        # +1 = backflip, -1 = front flip (same toss and accounting, mirrored).
+        env._backflip_dir = torch.ones_like(z)
+        env._backflip_last_update_step = -1
+    return (
+        env._backflip_t_hold,
+        env._backflip_t_launch,
+        env._backflip_z0,
+        env._backflip_vz,
+        env._backflip_w0,
+        env._backflip_accum,
+        env._backflip_max,
+        env._backflip_paid,
+    )
+
+
+def _uniform(env, env_ids, rng: tuple) -> torch.Tensor:
+    lo, hi = rng
+    return torch.rand(len(env_ids), device=env.device) * (hi - lo) + lo
+
+
+def reset_backflip_launch_params(
+    env: ManagerBasedRlEnv,
+    env_ids: torch.Tensor,
+    hold_range: tuple = (1.0, 5.0),
+    launch_range: tuple = (0.22, 0.26),
+    z0_range: tuple = (0.010, 0.010),
+    vz_range: tuple = (2.20, 2.60),
+    w0_range: tuple = (5.0, 6.0),
+    direction: float = 1.0,
+) -> None:
+    """Sample this episode's toss and clear the rotation accounting.
+
+    Defaults are v0 ranges: the spread a human throw plausibly delivers,
+    centred on what the CPU probe measured from the standing hold. They are
+    NOT tuned so that an unskilled robot completes every throw — compensating
+    for an imperfect throw is the policy's job, and requiring open-loop closure
+    everywhere once squeezed ``w0`` to a single value no hand could reproduce.
+
+    THE ONE HARD LIMIT IS DIRECTION: above roughly ``w0`` 24-27 rad/s from a
+    standing hold the flick overdrives the sole contact and the robot comes out
+    FORWARD, face-down. The ceiling stays inside that measured boundary and
+    every corner of the box is direction-checked backward.
+
+    History worth not repeating, all in
+    ``docs/backflip_envelope_results.md``:
+      * ``vz in [2, 3]``, ``w0 in [8, 14]`` (pre-measurement placeholders) do
+        not close a flip at all.
+      * every box measured from a TUCKED hold (landing 1.5-2.2 m/s) came from a
+        spawn with the robot's FEET TUNNELLED UNDER the launcher plate. From a
+        valid rest the tuck lands the same as standing, so the posture was
+        reverted.
+      * ``t_launch`` down at 0.08 lands at up to 3.97 m/s: a SHORT flick is the
+        violent one, which is why the low end sits at 0.12.
+      * ``vz in [3.0, 4.0]`` was the first floor-level box. The user watched
+        it and said the ejection was too strong; the current defaults are the
+        gentler retune, which trades open-loop closure (62% -> 27%) for landing
+        speed (2.39-4.93 -> 1.78-3.65 m/s). The direction gate binds from BOTH
+        sides: a low ``vz`` with a low ``w0`` and a short flick also comes out
+        FORWARD, which is what sets the 0.14 s and 18 rad/s floors.
+      * ``z0 in [0.07, 0.09]`` was a floor imposed by a KNEELING hold whose
+        feet hung below the slab. Standing's lowest geoms are its feet, so the
+        plate now rests on the ground — at the cost of altitude, which is why
+        ``vz`` had to rise to 3.0-4.0.
+      * ``hold_range`` is 1-5 s because the first training run COLLAPSED into
+        the plate before the impulse: at the old 0.1-0.3 s the stance reward
+        could only ever earn 0.1-0.3 in episode-sum. The cfg ramps into it.
+    """
+    if env_ids is None or len(env_ids) == 0:
+        return
+    _backflip_state(env)
+    env_ids = env_ids.to(env.device, dtype=torch.long)
+    env._backflip_t_hold[env_ids] = _uniform(env, env_ids, hold_range)
+    env._backflip_t_launch[env_ids] = _uniform(env, env_ids, launch_range)
+    env._backflip_z0[env_ids] = _uniform(env, env_ids, z0_range)
+    env._backflip_vz[env_ids] = _uniform(env, env_ids, vz_range)
+    env._backflip_w0[env_ids] = _uniform(env, env_ids, w0_range)
+    env._backflip_dir[env_ids] = direction
+    env._backflip_accum[env_ids] = 0.0
+    env._backflip_max[env_ids] = 0.0
+    env._backflip_paid[env_ids] = 0.0
+    env._backflip_land_step[env_ids] = -1.0
+    env._backflip_launch_gate[env_ids] = -1.0
+
+
+def _backflip_time(env: ManagerBasedRlEnv) -> torch.Tensor:
+    return env.episode_length_buf.to(torch.float32) * env.step_dt
+
+
+def backflip_phase(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """HOLD / LAUNCH / GONE for every env, from episode time."""
+    t_hold, t_launch, z0, vz, w0, *_ = _backflip_state(env)
+    _, _, _, _, phase = backflip_plate_kinematics(
+        _backflip_time(env), t_hold, t_launch, z0, vz, w0 * env._backflip_dir
+    )
+    return phase
+
+
+def backflip_plate_step(
+    env: ManagerBasedRlEnv,
+    env_ids: torch.Tensor | None = None,
+    asset_name: str = "plate",
+    t_override: float | None = None,
+) -> None:
+    """mode="step" event: rewrite the plate's prescribed pose and velocity.
+
+    Registered with mode="step" so it runs every control step on every env.
+    The plate is a prop with a free joint; writing pose AND velocity each step
+    makes its own dynamics irrelevant, so it acts like a stiff hand that does
+    not sag under the robot and does not recoil when the robot pushes off.
+
+    In HOLD and LAUNCH the plate sits over its env origin. Once GONE it is also
+    moved LATERALLY by BACKFLIP_GONE_POS[:2]; see that constant for why the
+    parking spot is above and beside the floor rather than beneath it.
+
+    ``t_override`` exists for the mode="reset" registration of this same
+    function, which MUST pass 0.0. mjlab zeroes ``episode_length_buf`` AFTER
+    running reset events, so at reset-event time ``_backflip_time`` still
+    returns the TERMINAL episode's time: the phase reads GONE and the event
+    parks the plate at +5 m instead of placing it at ``z0``. That is benign
+    under ``auto_reset=True`` (the step event re-places it inside the same
+    ``step()``) and correct at construction, but wrong for one control step
+    after a manual ``reset(env_ids=...)`` — which is exactly what ``play`` and
+    the eval scripts do. Passing the intended time explicitly removes the
+    dependency on a buffer that has not been cleared yet.
+    """
+    t_hold, t_launch, z0, vz, w0, *_ = _backflip_state(env)
+    t = (
+        _backflip_time(env)
+        if t_override is None
+        else torch.full_like(t_hold, float(t_override))
+    )
+    z, pitch, vz_t, w_t, phase = backflip_plate_kinematics(
+        t, t_hold, t_launch, z0, vz, w0 * env._backflip_dir
+    )
+    plate: Entity = env.scene[asset_name]
+    n = env.num_envs
+    all_ids = torch.arange(n, device=env.device)
+
+    gone = (phase == BACKFLIP_PHASE_GONE).to(z.dtype)
+    pose = torch.zeros(n, 7, device=env.device)
+    pose[:, 0] = env.scene.terrain.env_origins[all_ids, 0] + gone * BACKFLIP_GONE_POS[0]
+    pose[:, 1] = env.scene.terrain.env_origins[all_ids, 1] + gone * BACKFLIP_GONE_POS[1]
+    pose[:, 2] = env.scene.terrain.env_origins[all_ids, 2] + z
+    # Rotation about the lateral (+y) axis by `pitch`.
+    pose[:, 3] = torch.cos(pitch * 0.5)
+    pose[:, 5] = torch.sin(pitch * 0.5)
+
+    vel = torch.zeros(n, 6, device=env.device)
+    vel[:, 2] = vz_t
+    vel[:, 4] = w_t
+
+    plate.write_root_link_pose_to_sim(pose, all_ids)
+    plate.write_root_link_velocity_to_sim(vel, all_ids)
+
+
+# Backward pitch sign: roulade's forward roll is POSITIVE body-frame omega_y
+# (_ROULADE_FWD_SIGN), so a BACKflip is the negative of it. Verified by direct
+# orientation measurement (docs/backflip_envelope_results.md) and pinned by
+# the plate-kinematics sign tests above -- do not "fix" this sign again.
+_BACKFLIP_BWD_SIGN = -1.0
+
+# Sensor read by the airborne gate (must match the env cfg's sensor name).
+_BACKFLIP_GROUND_SENSOR = "robot_ground_contact"
+
+# Landing gate: ~300 deg starts opening it, ~345 deg opens it fully. Below a
+# near-complete flip the landing annuity pays nothing, so neither the pre-launch
+# stance nor a face-plant halfway round can collect it.
+BACKFLIP_LANDING_GATE_LO = math.radians(300.0)
+BACKFLIP_LANDING_GATE_HI = math.radians(345.0)
+
+
+# Launch-attitude gate shape. ONE definition, because both flip_progress and
+# backflip_landing multiply by the same latched value and a mismatch would be
+# invisible. Only the FLOOR is a per-term parameter (the curriculum moves it),
+# and a cfg test pins the two terms' floors equal.
+#
+# The widths are chosen from the MEASURED open-loop drift, not from what a good
+# launch looks like: standing on the plate drifts 7.3 deg of tilt by 0.5 s and
+# 23.2 deg by 1.0 s, and the hold now runs 1-5 s, so a policy that has not
+# learned to balance presents at LARGE tilts. The gate has to be visible there
+# or there is no gradient to climb. With 10/45 deg: 7 deg scores 1.00, 23 deg
+# scores 0.69, 40 deg scores 0.06. The height Gaussian is the collapse
+# detector and is deliberately a touch wider than ready_stance's 0.03: a 2 cm
+# crouch scores 0.78, 4 cm 0.37, 6 cm 0.11, 8 cm 0.02.
+_BACKFLIP_LAUNCH_GATE_HEIGHT_STD = 0.04
+_BACKFLIP_LAUNCH_GATE_TILT_FULL_DEG = 10.0
+_BACKFLIP_LAUNCH_GATE_TILT_ZERO_DEG = 45.0
+
+
+def _backflip_launch_gate(
+    env: ManagerBasedRlEnv,
+    asset: Entity,
+    hold_z: float,
+    floor: float,
+) -> torch.Tensor:
+    """How good the launch POSTURE was, latched at the HOLD -> LAUNCH instant.
+
+    WHY THIS EXISTS. The plate fires on its own schedule whatever the robot is
+    doing, so a COLLAPSED robot still got flicked, still accumulated rotation
+    and still collected the landing annuity — about 14 points — while
+    forfeiting only ``ready_stance``'s 1.1-5.4. And a lower, more compact body
+    rotates MORE at the same flick (measured directly: that is why the tucked
+    hold once looked like it flew). So the incentive was: collapse, THEN flip.
+    The user reported the collapse three times and two rounds of weight and
+    shape tuning did not touch it, because ``ready_stance`` is capped by the
+    landing annuity's ceiling — no weight fixes a structural incentive.
+
+    This is the fix AGENTS.md prescribes: "encode what counts as the maneuver
+    in hard state-based gates, not in small penalty nudges." The flip does not
+    COUNT if it launched from a collapsed posture. Both ``backflip_progress``
+    and ``backflip_landing`` multiply by this, so a collapsed launch forfeits
+    the whole task reward rather than a fifth of it.
+
+    Shape: ``floor + (1 - floor) * height * upright``, on the same two
+    quantities ``ready_stance`` scores but sampled ONCE at the flick rather
+    than integrated over the hold.
+      * LATCHED and IMMUTABLE. The attitude at the flick is the whole point; a
+        robot that straightens up mid-flight must not retroactively earn it.
+      * FLOORED, not binary. A hard zero would starve flip discovery: the robot
+        cannot balance yet, and if a bad stance pays nothing it never learns the
+        flip either. The floor starts around 0.3 and a curriculum tightens it
+        toward 0 once the stance consolidates.
+    Cleared on reset like every other buffer.
+    """
+    _backflip_state(env)
+    phase = backflip_phase(env)
+    fresh = (env._backflip_launch_gate < 0.0) & (phase != BACKFLIP_PHASE_HOLD)
+    if bool(fresh.any()):
+        z_err = (
+            asset.data.root_link_pos_w[:, 2]
+            - (env.scene.terrain.env_origins[:, 2] + env._backflip_z0 + hold_z)
+        )
+        height = torch.exp(
+            -torch.nan_to_num(z_err, nan=1.0) ** 2
+            / _BACKFLIP_LAUNCH_GATE_HEIGHT_STD**2
+        )
+        upright = _trunk_tilt_smoothstep(
+            torch.nan_to_num(asset.data.root_link_quat_w, nan=0.0),
+            _BACKFLIP_LAUNCH_GATE_TILT_FULL_DEG,
+            _BACKFLIP_LAUNCH_GATE_TILT_ZERO_DEG,
+        )
+        env._backflip_launch_gate = torch.where(
+            fresh, height * upright, env._backflip_launch_gate
+        )
+    # Still in HOLD (never latched): pay as if the launch were perfect, so the
+    # HOLD phase itself is not taxed. Nothing in HOLD earns flip or landing
+    # reward anyway (the accumulator needs the airborne gate, the annuity needs
+    # touchdown), so this only avoids a spurious zero.
+    raw = torch.where(
+        env._backflip_launch_gate < 0.0,
+        torch.ones_like(env._backflip_launch_gate),
+        env._backflip_launch_gate,
+    )
+    return floor + (1.0 - floor) * raw
+
+
+def _update_backflip_accum(env: ManagerBasedRlEnv, asset: Entity) -> None:
+    """Integrate BACKWARD pitch rate over ONE CONTINUOUS AIRBORNE ARC.
+
+    Airborne gate (the mirror of roulade's support gate): rotation only counts
+    while nothing touches the terrain. Without it the cheapest way to collect
+    2*pi is to flop onto the back and roll along the floor, which is not a
+    backflip. Step-guarded via _backflip_last_update_step so that multiple
+    reward terms reading the accumulator in the same control step don't
+    double-integrate.
+
+    Two clamps, each closing an exploit found by review. Both are cheap and
+    both have regression tests (tests/test_backflip_mdp.py) — do not "simplify"
+    either away:
+
+    1. FLOOR AT ZERO. The accumulator is signed, so a launch that comes out
+       FORWARD drives it deeply negative (the measured standing-spawn launch
+       reaches -275 deg, i.e. ~-4.8 rad) while the frontier stays at 0. Without
+       a floor the policy would then have to buy back ~4.8 rad of airborne
+       BACKWARD rotation before the frontier moved at all — impossible once it
+       is on the floor — so the episode yields exactly zero signal from the
+       only dense term in the task and is indistinguishable from doing nothing.
+       Clamped at 0, a forward arc simply pays nothing and a genuine backward
+       flip starts earning immediately.
+
+    2. THE ARC RESETS ON TERRAIN CONTACT. Merely zeroing `delta` while grounded
+       (the previous behaviour) makes the frontier RATCHETABLE: airborne
+       backward rotation banks, grounded forward rotation is free, so
+       hop / nod back 20-30 deg in the air / land / unwind on the ground /
+       repeat reaches the landing gate's 300 deg in ~11 cycles with no flip
+       anywhere, and then collects the landing annuity. Resetting the
+       accumulator on terrain contact makes the frontier the best SINGLE
+       continuous airborne arc, which is what a backflip is. `delta` is still
+       zeroed while grounded as well, so grounded rotation cannot accumulate
+       from the fresh zero either (that is the log-roll the airborne gate
+       exists to refuse).
+
+    The frontier (max) itself still only moves forward and is read as a
+    potential, so rocking neither pays nor un-pays, and the peak of a completed
+    arc survives the landing that ends it (max is updated from the last
+    airborne step before contact zeroes the accumulator).
+    """
+    _backflip_state(env)
+    step = int(env.common_step_counter)
+    if step == env._backflip_last_update_step:
+        return
+    # Rotation in the direction of this task's flip (_backflip_dir: -1 = front flip).
+    omega_bwd = env._backflip_dir * _BACKFLIP_BWD_SIGN * asset.data.root_link_ang_vel_b[:, 1]
+    delta = torch.nan_to_num(omega_bwd, nan=0.0) * env.step_dt
+    contact = _sensor_any_contact(env, _BACKFLIP_GROUND_SENSOR)
+    airborne = None if contact is None else (~contact).float()
+    if airborne is not None:
+        delta = delta * airborne
+    # Sagittal flatness gate: a sideways tumble is not a backflip.
+    y_z = torch.nan_to_num(_lateral_axis_z(asset.data.root_link_quat_w), nan=1.0).abs()
+    t = torch.clamp((_FLAT_ZERO - y_z) / (_FLAT_ZERO - _FLAT_FULL), 0.0, 1.0)
+    delta = delta * (t * t * (3.0 - 2.0 * t))
+    accum = torch.clamp(env._backflip_accum + delta, min=0.0)   # clamp 1
+    if airborne is not None:
+        accum = accum * airborne                                # clamp 2
+    env._backflip_accum = accum
+    env._backflip_max = torch.maximum(env._backflip_max, accum)
+    env._backflip_last_update_step = step
+
+
+def _backflip_completion_gate(
+    env: ManagerBasedRlEnv, gate_lo: float, gate_hi: float
+) -> torch.Tensor:
+    """Smoothstep on the rotation frontier: 0 below gate_lo, 1 above gate_hi."""
+    *_, max_accum, _ = _backflip_state(env)
+    t = torch.clamp((max_accum - gate_lo) / max(gate_hi - gate_lo, 1e-6), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _backflip_pay(
+    env: ManagerBasedRlEnv, target_angle: float, max_paid_rate: float
+) -> torch.Tensor:
+    """Pay the unpaid part of the frontier, rate-capped. Normalized to 1.0 per flip."""
+    *_, max_accum, paid = _backflip_state(env)
+    new_paid = torch.clamp(max_accum, max=target_angle)
+    delta = torch.clamp(new_paid - torch.clamp(paid, max=target_angle), min=0.0)
+    delta = torch.clamp(delta, max=max_paid_rate * env.step_dt)
+    env._backflip_paid = torch.maximum(paid, new_paid)
+    return delta / (env.step_dt * target_angle)
+
+
+def backflip_progress(
+    env: ManagerBasedRlEnv,
+    target_angle: float = 2 * math.pi,
+    max_paid_rate: float = 25.0,
+    launch_gate_floor: float = 0.3,
+    hold_z: float = 0.125,
+    asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+) -> torch.Tensor:
+    """The single dense signal: paid increments of the airborne rotation frontier.
+
+    Potential-based, so a full flip pays 1.0 worth in total however it is flown,
+    and camping pays 0/step. max_paid_rate forfeits rotation faster than the
+    envelope requires — set it from the measured envelope, not from intuition
+    (a 25 cm robot tumbles fast NATURALLY; the cap prices violence, not speed).
+
+    max_paid_rate=25.0 (not the original placeholder of 14.0): the measured
+    envelope (docs/backflip_envelope_results.md) closes 377-455 deg over a
+    ~0.5-0.6 s airborne window, i.e. ~13-16 rad/s on AVERAGE with a higher
+    peak while tucked. A 14 rad/s cap would forfeit rotation during a
+    perfectly good flip and blunt the only dense learning signal in the task.
+    25 rad/s still prices genuinely violent spins above the measured envelope.
+
+    MULTIPLIED BY THE LAUNCH-ATTITUDE GATE (see ``_backflip_launch_gate``): a
+    flip launched from a collapsed posture does not count. ``backflip_landing``
+    multiplies by the same latched value — applying it to only one of the two
+    would leave most of the task reward collectable from a collapse.
+    """
+    asset: Entity = env.scene[asset_cfg.name]
+    _update_backflip_accum(env, asset)
+    gate = _backflip_launch_gate(env, asset, hold_z, launch_gate_floor)
+    return _backflip_pay(env, target_angle, max_paid_rate) * gate
+
+
+def backflip_hold_window(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """1.0 while the robot is still on the parked plate, 0.0 from launch on."""
+    return (backflip_phase(env) == BACKFLIP_PHASE_HOLD).float()
+
+
+def _trunk_tilt_smoothstep(
+    quat: torch.Tensor, tilt_full_deg: float, tilt_zero_deg: float
+) -> torch.Tensor:
+    """1 below ``tilt_full_deg`` of trunk tilt, 0 above ``tilt_zero_deg``.
+
+    Tilt is the angle between the body's own +z and world +z, from
+    ``cos(tilt) = R[2,2] = 1 - 2 (qx^2 + qy^2)`` — the same quantity
+    ``body_upright_linear`` and ``body_ang_vel_at_height`` use.
+    """
+    cos_tilt = 1.0 - 2.0 * (quat[:, 1] ** 2 + quat[:, 2] ** 2)
+    tilt_deg = torch.rad2deg(torch.acos(cos_tilt.clamp(-1.0, 1.0)))
+    u = torch.clamp(
+        (tilt_zero_deg - tilt_deg) / max(tilt_zero_deg - tilt_full_deg, 1e-6),
+        0.0,
+        1.0,
+    )
+    return u * u * (3.0 - 2.0 * u)
+
+
+def backflip_ready_stance(
+    env: ManagerBasedRlEnv,
+    stand_z: float = 0.115,
+    height_std: float = 0.03,
+    tilt_full_deg: float = 40.0,
+    tilt_zero_deg: float = 70.0,
+    pose_std: float = 0.20,
+    asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+) -> torch.Tensor:
+    """Pay for STANDING STILL AND STRAIGHT on the operator's hands. HOLD only.
+
+    The user's own statement of the task: *"je veux juste qu'il reste immobile
+    droit sur une plateforme immobile"*. This is the term that pays for that,
+    and it is a MAJOR term, not shaping — see the retraction below.
+
+    ``window x height x upright x pose``:
+      * ``height`` — exp on trunk z against ``z0 + stand_z`` (the caller passes
+        ``STAND_Z + PLATE_HALF_THICKNESS``, because the robot stands on the
+        plate's TOP surface while the term measures against its centre ``z0``).
+        Also what prices stepping OFF the plate: the floor beside it is ~3
+        sigma down.
+      * ``upright`` — smoothstep on trunk TILT, 1 below ``tilt_full_deg``,
+        0 above ``tilt_zero_deg``.
+      * ``pose`` — Gaussian on the MEAN SQUARED joint error against the spawn
+        pose (``default_joint_pos``, i.e. HOME/STAND2, which is exactly what
+        ``reset_robot_joints`` scatters +-0.05 rad around). "Droit" is a
+        statement about the JOINTS, and the other two factors say nothing about
+        them: a robot sagging into a different leg configuration at the same
+        trunk height and tilt scored identically before this factor existed.
+        MEASURED at ``pose_std`` 0.20: the worst spawn-scatter corner scores
+        0.94 and a mid draw 0.97 (so the spawn is not taxed), 1 s of open-loop
+        drift 0.83, both knees 0.3 rad off 0.73, both legs sagged 0.3 rad
+        (6 joints) 0.38, a half squat 0.26, the HOLD_LERP squat 0.005 and a
+        full tuck 0.000.
+
+    IT IS A FACTOR, NOT A SEPARATE ADDITIVE TERM, AND THAT IS MEASURED.
+    Open-loop from the standing spawn, the robot's joint error against HOME
+    *falls* once it has TOPPLED — rms 0.086 rad while still upright at 1.0 s,
+    0.056-0.076 rad lying on its side at 1.5-3.0 s — because a servo that is no
+    longer fighting gravity sits closer to its command. An additive pose term
+    would therefore pay MORE for lying down than for standing: exactly the
+    "positive reward for being in a bad state" trap in AGENTS.md, and the same
+    shape as the flop that the tucked hold was caught farming. Inside the
+    product it is safe, because ``height`` (2.8 sigma out) and ``upright``
+    (86 deg of tilt) both collapse for that basin. Never split it out.
+
+    DO NOT DROP THE UPRIGHT FACTOR. It was dropped once, when the hold posture
+    was briefly a tuck, on the reasoning that a tight upright term would fight
+    a pose whose own equilibrium is pitched. Measured consequence: ``height``
+    alone cannot tell an upright robot from an inverted one at the same trunk
+    height, and the side-lying basin — passively stable, needing no balancing,
+    costing less ``action_rate`` — outscored the intended pose. The flop audit
+    that proves it is a probe mode (``--flop-audit``) and a test.
+
+    RETRACTED: THE "IT MUST STAY SMALLER THAN THE LANDING" CEILING.
+    For three revisions this term was capped (1.0, then 1.10) by the argument
+    that a stance worth more than the landing annuity would make "stand still
+    and never flip" the argmax. **That argument is invalid, and it blocked the
+    obvious fix.** The robot cannot decline to flip: ``backflip_plate_step`` is
+    a ``mode="step"`` event that fires on its prescribed schedule whatever the
+    policy does, so there is no "never flip" strategy to farm. The only way to
+    dodge the launch at all is to walk off the plate, and that pays nothing —
+    ``height`` collapses on the floor beside the plate, the launch-attitude
+    gate never latches a good posture, and the landing annuity is gated on a
+    near-complete flip that never happens. So there was never a ceiling here.
+    Do not reinstate one; if you think you have found a reason, check first
+    whether it requires the robot to be able to REFUSE the flick.
+
+    What remains true, and is the reason this is still a bounded term:
+      1. Standing on the launcher is the GOOD state — it is the launch posture
+         the envelope is measured from, and the pose the operator hands the
+         robot over in.
+      2. It cannot be camped. The payout is multiplied by
+         ``backflip_hold_window``, which the plate's PRESCRIBED schedule closes
+         at ``t_hold`` regardless of what the policy does. No action extends
+         the paying window.
+      3. It dies at launch, so it can never oppose the flip itself, and it
+         cannot make the robot reluctant to tuck WHEN the tuck matters.
+    The residual risk is mild shaping: a policy could optimise the hold into a
+    posture it cannot tuck out of fast enough. That is a training observation
+    to watch (``flip_progress`` falling while ``ready_stance`` rises), not a
+    failure mode to pre-emptively weight against.
+
+    WHY IT HAD TO BE A MAJOR TERM. A motionless 1-5 s hold on this robot is
+    ACTIVE BALANCING, measured: with the ideal command frozen, trunk tilt runs
+    3.5 deg at 0.3 s, 7.3 at 0.5, 11.6 at 0.7, 23.2 at 1.0 and it has toppled
+    by 1.5 s — identically on the bare floor, so it is the pose, not the
+    launcher. At the old 1.10 the whole skill was worth 1.1-5.5 against the
+    flip's 8.0 and the annuity's 5.6, i.e. the task's third-smallest positive
+    term for its hardest sustained requirement.
+    """
+    asset: Entity = env.scene[asset_cfg.name]
+    z_err = (
+        asset.data.root_link_pos_w[:, 2]
+        - (env.scene.terrain.env_origins[:, 2] + env._backflip_z0 + stand_z)
+    )
+    height = torch.exp(-(z_err**2) / (height_std**2))
+    upright = _trunk_tilt_smoothstep(
+        torch.nan_to_num(asset.data.root_link_quat_w, nan=0.0),
+        tilt_full_deg,
+        tilt_zero_deg,
+    )
+    joint_err = _servo_joint_pos(env, asset) - _servo_default_joint_pos(env, asset)
+    pose = torch.exp(
+        -torch.nan_to_num(joint_err, nan=1.0).pow(2).mean(dim=-1) / pose_std**2
+    )
+    return backflip_hold_window(env) * height * upright * pose
+
+
+def backflip_hold_remaining_obs(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """CRITIC-ONLY: seconds of HOLD left before the flick, 0 once it has fired.
+
+    Never put this in the actor group — the real robot has no launcher sensing
+    and cannot know when the hands will move. The CRITIC may have it, and with
+    ``ready_stance`` now paying per second of holding it should: the hold is
+    drawn uniformly 1-5 s and the stance term is worth 3-15 points depending on
+    that draw, so without this the value function faces a 5x spread it has no
+    way to predict, and the whole difference lands in the advantage as noise.
+    The plate obs cannot substitute — a static plate looks the same at t=1 s
+    and t=4 s.
+    """
+    _backflip_state(env)
+    remaining = torch.clamp(env._backflip_t_hold - _backflip_time(env), min=0.0)
+    return _finite(remaining.unsqueeze(-1))
+
+
+def _backflip_landing_window(env: ManagerBasedRlEnv, window_s: float) -> torch.Tensor:
+    """1.0 for ``window_s`` seconds after this env's FIRST terrain contact.
+
+    WHY A FIXED WINDOW. The annuity used to pay for "all the time remaining
+    after touchdown", so its episode mass ran from 21.8 at a 1 s hold down to
+    5.84 at a 5 s hold. With the hold sampled uniformly 1-5 s from step 0 that
+    is a ~4x different payout for an IDENTICAL backflip, decided by a draw the
+    policy neither controls nor observes — noise injected straight into the
+    main attractor's credit assignment, and it also made a long-hold episode
+    worth less than a short one for the same skill. A fixed window makes the
+    same landing earn the same total whenever it happens.
+
+    The latch is the whole-robot terrain sensor (the same one the airborne gate
+    reads), not the feet sensor: touchdown is the first terrain contact of any
+    kind, however the robot arrives. Anything past the window pays zero.
+    """
+    _backflip_state(env)
+    step = float(env.common_step_counter)
+    contact = _sensor_any_contact(env, _BACKFLIP_GROUND_SENSOR)
+    if contact is not None:
+        fresh = (env._backflip_land_step < 0.0) & contact
+        env._backflip_land_step = torch.where(
+            fresh,
+            torch.full_like(env._backflip_land_step, step),
+            env._backflip_land_step,
+        )
+    landed = env._backflip_land_step >= 0.0
+    elapsed = (step - env._backflip_land_step) * env.step_dt
+    return (landed & (elapsed < window_s)).float()
+
+
+def backflip_landing(
+    env: ManagerBasedRlEnv,
+    stand_z: float = 0.115,
+    height_std: float = 0.04,
+    omega_std: float = 3.0,
+    lin_vel_std: float = 0.5,
+    window_s: float = 1.4,
+    launch_gate_floor: float = 0.3,
+    hold_z: float = 0.125,
+    sensor_name: str = "feet_ground_contact",
+    asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+) -> torch.Tensor:
+    """Landing annuity, gated on a near-complete flip AND feet contact.
+
+    Multiplicative composite (gate x feet x upright x height x calm x settle):
+    any single deficient factor collapses the term, so there is no compromise
+    basin where a lean scores 80% of everything. Stds are deliberately wide
+    enough that a mediocre first landing still scores visibly, or the
+    gradient is invisible.
+
+    The completion gate (0 below ~300 deg, 1 above ~345 deg) is what stops an
+    upright robot that never flipped from earning anything here — without it
+    "stand still on the plate" (which already trivially satisfies
+    feet-contact/upright/height/calm) becomes the argmax and the flip itself
+    never gets learned.
+
+    MULTIPLIED BY THE LAUNCH-ATTITUDE GATE (see ``_backflip_launch_gate``), the
+    same latched value ``backflip_progress`` uses: an otherwise perfect landing
+    from a collapsed launch is not the maneuver.
+
+    FIXED PAYOUT WINDOW (``window_s``): the annuity pays for at most
+    ``window_s`` seconds after the first terrain contact, so an identical
+    backflip earns the same total whatever the hold draw was. See
+    ``_backflip_landing_window`` for why that matters now that the hold is
+    sampled uniformly 1-5 s.
+
+    BOUNCE-FARMING TRAP: gate x feet x upright x height can all be satisfied
+    momentarily mid-rebound off a hard landing, at near-zero ANGULAR rate
+    (`calm` alone is blind to this — a bounce apex can be perfectly still in
+    rotation while the trunk is still carrying several m/s of translational
+    velocity). Without a translational-velocity factor, bouncing collects
+    close to full reward on every bounce — cheaper for a policy to discover
+    than actually settling into a stand, and this repo's own lesson is that a
+    farmable positive term costs whole runs. `settle` extends the same idea
+    to the root's WORLD linear velocity, so the annuity only pays once the
+    robot has genuinely stopped moving, not merely passed through a good
+    orientation+height window between bounces. `lin_vel_std=0.5` m/s is wide
+    enough that a real first landing that hasn't fully zeroed its residual
+    settling velocity (order of a few tenths of a m/s) still scores visibly,
+    while the measured envelope's touchdown speeds (3-4 m/s,
+    docs/backflip_envelope_results.md) are heavily suppressed. This also
+    points the same direction as the hardware concern: a hard-landing bounce
+    is exactly the kind of impact that damages the real robot, so pricing
+    settling instead of bouncing helps both sim reward shape and hardware
+    safety.
+    """
+    asset: Entity = env.scene[asset_cfg.name]
+    gate = _backflip_completion_gate(
+        env, BACKFLIP_LANDING_GATE_LO, BACKFLIP_LANDING_GATE_HI
+    )
+    feet = _sensor_any_contact(env, sensor_name)
+    feet_f = feet.float() if feet is not None else torch.ones_like(gate)
+    up = torch.clamp(body_upright_linear(env, asset_cfg=asset_cfg), min=0.0)
+    z_err = asset.data.root_link_pos_w[:, 2] - (
+        env.scene.terrain.env_origins[:, 2] + stand_z
+    )
+    height = torch.exp(-(z_err**2) / (height_std**2))
+    omega = torch.norm(asset.data.root_link_ang_vel_b, dim=-1)
+    calm = torch.exp(-(omega**2) / (omega_std**2))
+    lin_vel = torch.norm(
+        torch.nan_to_num(asset.data.root_link_lin_vel_w, nan=0.0), dim=-1
+    )
+    settle = torch.exp(-(lin_vel**2) / (lin_vel_std**2))
+    window = _backflip_landing_window(env, window_s)
+    launch = _backflip_launch_gate(env, asset, hold_z, launch_gate_floor)
+    return gate * feet_f * up * height * calm * settle * window * launch
+
+
+def _backflip_present_mask(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """1.0 while the plate is in the episode (HOLD/LAUNCH), 0.0 once GONE.
+
+    Callers must sanitize the value they multiply by this: the mask is exactly
+    0.0 in GONE and ``0 * inf`` is NaN.
+    """
+    return (backflip_phase(env) != BACKFLIP_PHASE_GONE).float().unsqueeze(-1)
+
+
+def backflip_plate_pos_obs(
+    env: ManagerBasedRlEnv, asset_name: str = "plate"
+) -> torch.Tensor:
+    """CRITIC-ONLY plate position in the base frame, ZEROED once GONE.
+
+    Same quantity as ``ball_pos_in_base``, masked by phase. The mask is about
+    the OBS NORMALIZER, not about hiding information: the plate is parked
+    ~8.7 m from the robot for ~85% of every episode's steps, so the running
+    normalizer for this term converges to a std of ~3 m and squashes the
+    informative HOLD/LAUNCH range (0-0.3 m) to under 0.1 normalized units —
+    destroying the ``z0`` signal the value function needs in order to price a
+    randomized toss. Zeroing the parked value collapses that 85% onto a single
+    constant instead, leaving the normalizer to describe the range that
+    actually varies.
+
+    Never mirror this into the actor group. The actor is plate-blind by design
+    (the real robot has no launcher sensing); a masked observation is still an
+    observation.
+    """
+    # NaN-safe, and the ORDER matters: sanitize BEFORE the mask multiplies.
+    # `_backflip_present_mask` is 0.0 once the plate is GONE, and 0 * inf is
+    # NaN, so masking an unsanitized infinity would CREATE a NaN rather than
+    # remove one. `ball_pos_in_base` also rotates into the robot's base frame,
+    # so a degenerate robot quaternion propagates straight through — and this
+    # is a CRITIC-only term, the one obs path `robot_state_is_nan` cannot
+    # protect in time (see the note on that function and the cfg's critic
+    # block). Sanitizing costs the policy nothing.
+    return _finite(ball_pos_in_base(env, asset_name=asset_name)) * _backflip_present_mask(
+        env
+    )
+
+
+def backflip_plate_vel_obs(
+    env: ManagerBasedRlEnv, asset_name: str = "plate"
+) -> torch.Tensor:
+    """CRITIC-ONLY plate velocity in the base frame, ZEROED once GONE.
+
+    Same rationale as ``backflip_plate_pos_obs``. The parked plate's velocity
+    is re-zeroed every control step anyway, so the mask matters less here than
+    for position — but it is applied for the same reason and so the two terms
+    cannot drift apart.
+    """
+    # NaN-safe before the mask, for the same reason as the position term.
+    return _finite(ball_vel_in_base(env, asset_name=asset_name)) * _backflip_present_mask(
+        env
+    )
+
+
+def backflip_phase_obs(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """CRITIC-ONLY phase scalar: HOLD / LAUNCH / GONE as a (num_envs, 1) column.
+
+    Never put this in the actor group. The real robot has no launcher sensing —
+    it feels the toss through its IMU and nothing else — so a policy that reads
+    the phase in sim would be reading an input that does not exist on hardware.
+    The critic may use it freely (asymmetric actor-critic, same pattern as the
+    ball-kick env's critic-only ball state): knowing whether the flick has
+    happened yet makes the value function's job much easier without touching
+    what the deployed network sees.
+    """
+    return _finite(backflip_phase(env).float().unsqueeze(-1))
+
+
+def reset_backflip_robot_on_plate(
+    env: ManagerBasedRlEnv,
+    env_ids: torch.Tensor,
+    stand_z: float = 0.115,
+    plate_half_thickness: float = 0.01,
+    asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+) -> None:
+    """Place the robot STANDING on the plate TOP, at the z0 sampled this episode.
+
+    MUST run AFTER ``reset_backflip_launch_params`` (events fire in dict
+    insertion order): it reads that episode's ``env._backflip_z0``.
+
+    WHY THIS EXISTS: the plate is parked at ``z0`` during HOLD, and ``z0`` is
+    sampled per-env per-episode. Nothing else in the reset chain knows that
+    number — the base ``reset_base`` event draws the root height from a fixed
+    uniform range, independent of ``z0``. With two independent draws the robot
+    would spawn up to 10 cm above the plate (a free fall onto the launcher
+    before the flick) or 10 cm inside it (contact-solver ejection). Both are
+    silent: nothing errors, the episodes just start wrong.
+
+    Trunk z = origin_z + z0 + plate_half_thickness + stand_z: ``z0`` is the
+    plate BODY centre, its top surface sits one half-thickness above that, and
+    ``stand_z`` is the measured trunk height above the SOLE contact plane.
+
+    WHY STANDING AND NOT TUCKED. A tucked hold was tried and reverted. It was
+    adopted because it appeared to fly at 1.5-2.2 m/s where standing needed
+    3.4 — but that measurement was taken from a state with the robot's FEET
+    TUNNELLED UNDER the launcher plate (the tuck kneels on its shins, and its
+    feet are not its lowest point, so a spawn placed by trunk height put them
+    through the 2 cm slab). From a geometrically valid rest the tuck lands at
+    3.38 m/s and standing at 3.43 — equivalent. Standing then wins on
+    everything else: the feet are on the plate BY CONSTRUCTION, so no spawn can
+    tunnel; it is how the operator actually hands the robot over; and the spawn
+    and ``backflip_ready_stance`` are plain arithmetic on one measured height.
+    Evidence: docs/backflip_envelope_results.md, "The feet are under the plate"
+    and "Back to standing".
+
+    Joint angles, orientation, x/y and root velocity are all left to the base
+    reset events (``reset_robot_joints`` puts the servos at HOME +- 0.05 rad;
+    the backflip cfg narrows ``reset_base`` to a small on-plate scatter with
+    near-zero yaw). Writes ``qpos[:, 2]`` directly, like
+    ``set_random_ground_state``: this relies on the robot being the FIRST
+    scene entity.
+    """
+    del asset_cfg
+    if env_ids is None or len(env_ids) == 0:
+        return
+    _backflip_state(env)
+    env_ids = env_ids.to(env.device, dtype=torch.long)
+    origin_z = env.scene.terrain.env_origins[env_ids, 2]
+    env.sim.data.qpos[env_ids, 2] = (
+        origin_z + env._backflip_z0[env_ids] + plate_half_thickness + stand_z
+    )
+    env.sim.data.qvel[env_ids, :6] = 0.0
+# --------------------------------------------------------------------------- #
+# Ground grasp (2026-10-10): the ground-pick slot with an opening beak and a   #
+# real object to grasp. Robot / object entities: robot/ground_grasp.py.        #
+# Design: docs/superpowers/specs/2026-10-10-ground-grasp-design.md             #
+# --------------------------------------------------------------------------- #
+from mjlab.managers.action_manager import ActionTerm as _ActionTerm, ActionTermCfg as _ActionTermCfg  # noqa: E402
+
+
+def _gg_cache(env: ManagerBasedRlEnv) -> dict:
+    return env.__dict__.setdefault("_ground_grasp_cache", {})
+
+
+def _gg_buffer(env: ManagerBasedRlEnv, name: str, dim: int) -> torch.Tensor:
+    c = _gg_cache(env)
+    if name not in c:
+        c[name] = torch.zeros(env.num_envs, dim, device=env.device)
+    return c[name]
+
+
+@_dataclass(kw_only=True)
+class MouthScheduleActionCfg(_ActionTermCfg):
+    """Scripted mouth: opens on the way down, closes at the floor — NOT a policy output (action_dim 0, so the
+    14-action contract is untouched). The jaw target follows the phase of `command_name`:
+    closed until open_start, ramps to open by open_end, holds, ramps closed over [close_start, close_end], closed
+    after (squeezing whatever is between the pads). Per-episode DR: open angle x U(open_scale_range), closing
+    shifted by U(-close_jitter, close_jitter)."""
+
+    joint_name: str = "passive_mouth"
+    command_name: str = "twist"
+    closed_rad: float = -0.0873
+    open_rad: float = 0.45
+    open_start: float = 0.02
+    open_end: float = 0.10
+    close_start: float = 0.30
+    close_end: float = 0.36
+    open_scale_range: tuple = (0.9, 1.05)
+    close_jitter: float = 0.01
+
+    def build(self, env: ManagerBasedRlEnv) -> "MouthScheduleAction":
+        return MouthScheduleAction(self, env)
+
+
+def mouth_schedule_fraction(phase: torch.Tensor, open_start: float, open_end: float,
+                            close_start: torch.Tensor | float, close_end: torch.Tensor | float) -> torch.Tensor:
+    """0 = closed, 1 = fully open, as a function of the phase (pure, testable)."""
+    o = torch.clamp((phase - open_start) / (open_end - open_start), 0.0, 1.0)
+    c = torch.clamp((phase - close_start) / (close_end - close_start), 0.0, 1.0)
+    return o * (1.0 - c)
+
+
+class MouthScheduleAction(_ActionTerm):
+    cfg: MouthScheduleActionCfg
+
+    def __init__(self, cfg: MouthScheduleActionCfg, env: ManagerBasedRlEnv):
+        super().__init__(cfg, env)
+        ids, _ = self._entity.find_joints(cfg.joint_name)
+        assert len(ids) == 1, f"mouth joint {cfg.joint_name!r} not found"
+        self._joint_ids = torch.tensor(ids, device=env.device, dtype=torch.long)
+        n = env.num_envs
+        self._raw = torch.zeros(n, 0, device=env.device)
+        self._open = torch.full((n,), cfg.open_rad, device=env.device)
+        self._shift = torch.zeros(n, device=env.device)
+        self._target = torch.full((n, 1), cfg.closed_rad, device=env.device)
+
+    @property
+    def action_dim(self) -> int:
+        return 0
+
+    @property
+    def raw_action(self) -> torch.Tensor:
+        return self._raw
+
+    def target(self) -> torch.Tensor:
+        cfg = self.cfg
+        phase = _gp_phase(self._env, cfg.command_name)
+        frac = mouth_schedule_fraction(phase, cfg.open_start, cfg.open_end,
+                                       cfg.close_start + self._shift, cfg.close_end + self._shift)
+        return cfg.closed_rad + frac * (self._open - cfg.closed_rad)
+
+    def process_actions(self, actions: torch.Tensor) -> None:
+        self._target[:, 0] = self.target()
+
+    def apply_actions(self) -> None:
+        self._entity.set_joint_position_target(self._target, joint_ids=self._joint_ids)
+
+    def reset(self, env_ids: torch.Tensor | slice | None = None) -> None:
+        cfg = self.cfg
+        if env_ids is None:
+            env_ids = slice(None)
+        n = self._open[env_ids].shape[0]
+        lo, hi = cfg.open_scale_range
+        self._open[env_ids] = cfg.open_rad * (lo + (hi - lo) * torch.rand(n, device=self._open.device))
+        self._shift[env_ids] = (torch.rand(n, device=self._open.device) * 2 - 1) * cfg.close_jitter
+        self._target[env_ids, 0] = cfg.closed_rad
+
+
+def _gg_object_half(env: ManagerBasedRlEnv, asset_name: str) -> torch.Tensor:
+    """(num_envs, 3) half-extents of the object's (single, box) geom — per env once dr.geom_size expanded it."""
+    obj: Entity = env.scene[asset_name]
+    gid = int(obj.indexing.geom_ids[0])
+    gs = env.sim.model.geom_size
+    if gs.dim() == 3:
+        return gs[:, gid, :]
+    return gs[gid].unsqueeze(0).expand(env.num_envs, 3)
+
+
+def reset_grasp_object(
+    env: ManagerBasedRlEnv,
+    env_ids: torch.Tensor,
+    nominal_xy: tuple = (0.11, 0.0),
+    noise_xy: tuple = (0.01, 0.01),
+    asset_name: str = "object",
+):
+    """Place the object on the floor at nominal_xy (robot yaw frame) + uniform noise, random yaw; store its spawn
+    position (object_spawn buffer). Reads the robot root from qpos (final after reset_base / set_ground_state):
+    register AFTER them and after the object size DR (events run in insertion order). The noise half-widths are
+    mutated by grasp_object_noise_curriculum."""
+    if env_ids is None or len(env_ids) == 0:
+        return
+    env_ids = env_ids.to(env.device)
+    robot: Entity = env.scene["robot"]
+    obj: Entity = env.scene[asset_name]
+    root = env.sim.data.qpos[env_ids][:, robot.indexing.free_joint_q_adr]
+    qw, qx, qy, qz = root[:, 3], root[:, 4], root[:, 5], root[:, 6]
+    yaw = torch.atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz))
+    cy, sy = torch.cos(yaw), torch.sin(yaw)
+    n = len(env_ids)
+    noise = torch.tensor(noise_xy, device=env.device, dtype=torch.float)
+    off = torch.tensor(nominal_xy, device=env.device, dtype=torch.float).repeat(n, 1)
+    off += (torch.rand(n, 2, device=env.device) * 2.0 - 1.0) * noise
+    half = _gg_object_half(env, asset_name)[env_ids]
+    pose = torch.zeros(n, 7, device=env.device)
+    pose[:, 0] = root[:, 0] + cy * off[:, 0] - sy * off[:, 1]
+    pose[:, 1] = root[:, 1] + sy * off[:, 0] + cy * off[:, 1]
+    pose[:, 2] = env.scene.terrain.env_origins[env_ids, 2] + half[:, 2] + 0.0005
+    oyaw = (torch.rand(n, device=env.device) * 2 - 1) * math.pi
+    pose[:, 3] = torch.cos(oyaw / 2)
+    pose[:, 6] = torch.sin(oyaw / 2)
+    obj.write_root_link_pose_to_sim(pose, env_ids)
+    obj.write_root_link_velocity_to_sim(torch.zeros(n, 6, device=env.device), env_ids)
+    spawn = _gg_buffer(env, "object_spawn", 3)
+    spawn[env_ids] = pose[:, :3]
+
+
+def grasp_object_noise_curriculum(
+    env: ManagerBasedRlEnv,
+    env_ids: torch.Tensor,
+    event_name: str = "reset_object",
+    stages: list | None = None,
+) -> dict:
+    """Step-based widening of the object placement noise: stages = [{"step": s, "noise_xy": (nx, ny)}, ...]."""
+    stages = stages or []
+    step = env.common_step_counter
+    cur = None
+    for st in stages:
+        if step >= st["step"]:
+            cur = st["noise_xy"]
+    if cur is not None:
+        term = env.event_manager.get_term_cfg(event_name)
+        term.params["noise_xy"] = tuple(cur)
+        return {"noise_x": float(cur[0]), "noise_y": float(cur[1])}
+    return {}
+
+
+def _gg_grasp_point(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """World position of the grasp point: midpoint of the two pad sites (pad_up on the head, pad_low on the jaw)."""
+    robot: Entity = env.scene["robot"]
+    c = _gg_cache(env)
+    if "pad_site_ids" not in c:
+        ids, _ = robot.find_sites(["pad_up", "pad_low"], preserve_order=True)
+        c["pad_site_ids"] = ids
+    ids = c["pad_site_ids"]
+    return 0.5 * (robot.data.site_pos_w[:, ids[0]] + robot.data.site_pos_w[:, ids[1]])
+
+
+def grasp_state(
+    env: ManagerBasedRlEnv,
+    asset_name: str = "object",
+    jaw_sensor: str = "object_jaw_contact",
+    upper_sensor: str = "object_upper_contact",
+    floor_sensor: str = "object_floor_contact",
+) -> dict:
+    """Per-step grasp booleans, cached on the step counter (several reward terms read them)."""
+    c = _gg_cache(env)
+    key = (env.common_step_counter, asset_name)
+    if c.get("grasp_state_key") == key:
+        return c["grasp_state"]
+    obj: Entity = env.scene[asset_name]
+    s = env.scene.sensors
+    jaw = s[jaw_sensor].data.found.reshape(env.num_envs, -1).sum(-1) > 0
+    upper = s[upper_sensor].data.found.reshape(env.num_envs, -1).sum(-1) > 0
+    floor = s[floor_sensor].data.found.reshape(env.num_envs, -1).sum(-1) > 0
+    spawn = _gg_buffer(env, "object_spawn", 3)
+    lift = obj.data.root_link_pos_w[:, 2] - spawn[:, 2]
+    pinched = jaw & upper
+    st = dict(jaw=jaw, upper=upper, floor=floor, pinched=pinched, lift=lift,
+              held=pinched & ~floor & (lift > 0.01))
+    c["grasp_state_key"] = key
+    c["grasp_state"] = st
+    return st
+
+
+def grasp_held(
+    env: ManagerBasedRlEnv,
+    command_name: str = "twist",
+    phase_start: float = 0.40,
+    asset_name: str = "object",
+) -> torch.Tensor:
+    """1 per step while the object is pinched between BOTH pads, off the floor and lifted >= 1 cm, for phase >=
+    phase_start (after the mouth has closed). The main task term."""
+    st = grasp_state(env, asset_name)
+    gate = (_gp_phase(env, command_name) >= phase_start).float()
+    return gate * st["held"].float()
+
+
+def grasp_lift(
+    env: ManagerBasedRlEnv,
+    command_name: str = "twist",
+    phase_start: float = 0.33,
+    max_lift: float = 0.04,
+    asset_name: str = "object",
+) -> torch.Tensor:
+    """Lift progress of a pinched object: clamp(lift / max_lift, 0, 1) while pinched and off the floor."""
+    st = grasp_state(env, asset_name)
+    gate = (_gp_phase(env, command_name) >= phase_start).float()
+    ok = (st["pinched"] & ~st["floor"]).float()
+    return gate * ok * torch.clamp(st["lift"] / max_lift, 0.0, 1.0)
+
+
+def grasp_approach_target(
+    env: ManagerBasedRlEnv,
+    phase: torch.Tensor,
+    asset_name: str = "object",
+    move_start: float = 0.05,
+    hover_at: float = 0.20,
+    down_at: float = 0.29,
+    hover_height: float = 0.06,
+    grasp_z_offset: float = 0.005,
+    top_offset: float = 0.0,
+) -> torch.Tensor:
+    """Slewed target for the grasp point: from its standing position (grasp_start buffer) to a hover point
+    hover_height above the grasp spot by phase hover_at, then STRAIGHT DOWN onto it by down_at. The grasp spot is
+    the object centre + grasp_z_offset (the pad midpoint cannot reach the centre of a floor object: the lips would
+    have to go through the floor), or, with top_offset > 0 (tall objects), top_offset below the object's top."""
+    obj: Entity = env.scene[asset_name]
+    p_obj = obj.data.root_link_pos_w + torch.tensor([0.0, 0.0, grasp_z_offset], device=env.device)
+    if top_offset > 0:
+        top = obj.data.root_link_pos_w[:, 2] + _gg_object_half(env, asset_name)[:, 2] - top_offset
+        p_obj = torch.cat([obj.data.root_link_pos_w[:, :2], top.unsqueeze(-1)], dim=-1)
+    start = _gg_buffer(env, "grasp_start", 3)
+    hover = p_obj + torch.tensor([0.0, 0.0, hover_height], device=env.device)
+    a = torch.clamp((phase - move_start) / (hover_at - move_start), 0.0, 1.0).unsqueeze(-1)
+    b = torch.clamp((phase - hover_at) / (down_at - hover_at), 0.0, 1.0).unsqueeze(-1)
+    first = start + a * (hover - start)
+    return torch.where(phase.unsqueeze(-1) < hover_at, first, hover + b * (p_obj - hover))
+
+
+def grasp_approach_track(
+    env: ManagerBasedRlEnv,
+    command_name: str = "twist",
+    std: float = 0.03,
+    phase_start: float = 0.05,
+    phase_end: float = 0.36,
+    move_start: float = 0.05,
+    hover_at: float = 0.20,
+    down_at: float = 0.29,
+    hover_height: float = 0.06,
+    asset_name: str = "object",
+    std_wide: float = 0.0,
+    top_offset: float = 0.0,
+) -> torch.Tensor:
+    """Gaussian tracking of the slewed approach target (above the object first, then a vertical descent).
+    Being ahead of the ramp pays nothing (AGENTS: no jackpots); a vertical final approach is the argmax.
+    std_wide > 0: half the pay comes from a second, wide Gaussian so a policy that starts far away (today's move
+    lands ~7 cm off the target) still sees a gradient."""
+    phase = _gp_phase(env, command_name)
+    tgt = grasp_approach_target(env, phase, asset_name, move_start, hover_at, down_at, hover_height,
+                                top_offset=top_offset)
+    d2 = (_gg_grasp_point(env) - tgt).pow(2).sum(-1)
+    gate = ((phase >= phase_start) & (phase < phase_end)).float()
+    r = torch.exp(-d2 / (std * std))
+    if std_wide > 0:
+        r = 0.5 * r + 0.5 * torch.exp(-d2 / (std_wide * std_wide))
+    return gate * r
+
+
+def record_grasp_start(
+    env: ManagerBasedRlEnv,
+    env_ids: torch.Tensor,
+    offset_b: tuple = (0.065, 0.0, 0.105),
+):
+    """Store the grasp point's standing position (root + yaw-rotated offset measured at HOME) as the start of
+    the approach target. Register after the robot reset events."""
+    if env_ids is None or len(env_ids) == 0:
+        return
+    env_ids = env_ids.to(env.device)
+    robot: Entity = env.scene["robot"]
+    root = env.sim.data.qpos[env_ids][:, robot.indexing.free_joint_q_adr]
+    qw, qx, qy, qz = root[:, 3], root[:, 4], root[:, 5], root[:, 6]
+    yaw = torch.atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz))
+    cy, sy = torch.cos(yaw), torch.sin(yaw)
+    ox, oy, oz = offset_b
+    start = _gg_buffer(env, "grasp_start", 3)
+    start[env_ids, 0] = root[:, 0] + cy * ox - sy * oy
+    start[env_ids, 1] = root[:, 1] + sy * ox + cy * oy
+    start[env_ids, 2] = root[:, 2] + oz
+
+
+def object_push_penalty(
+    env: ManagerBasedRlEnv,
+    command_name: str = "twist",
+    phase_end: float = 0.36,
+    max_dist: float = 0.04,
+    asset_name: str = "object",
+) -> torch.Tensor:
+    """-min(horizontal displacement of the object from its spawn point, max_dist) / max_dist, while the mouth is
+    open or closing (phase < phase_end). Self-negating (<= 0): use a POSITIVE weight. This prices exactly what a
+    frontal or sideways approach does: push the object away."""
+    obj: Entity = env.scene[asset_name]
+    spawn = _gg_buffer(env, "object_spawn", 3)
+    d = torch.norm(obj.data.root_link_pos_w[:, :2] - spawn[:, :2], dim=-1)
+    gate = (_gp_phase(env, command_name) < phase_end).float()
+    return -gate * torch.clamp(d, max=max_dist) / max_dist
+
+
+def beak_pitch(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """Beak pitch in degrees (0 = level as when standing, 90 = pointing straight down), full range."""
+    robot: Entity = env.scene["robot"]
+    c = _gg_cache(env)
+    if "head_body_id" not in c:
+        ids, _ = robot.find_bodies(["jaw_soft"])
+        c["head_body_id"] = ids[0]
+    q = robot.data.body_link_quat_w[:, c["head_body_id"]]
+    R = matrix_from_quat(q)            # head-local x = up, z = back
+    fwd_z = -R[:, 2, 2]
+    up_z = R[:, 2, 0]
+    return torch.rad2deg(torch.atan2(-fwd_z, up_z))
+
+
+def beak_pitch_pref(
+    env: ManagerBasedRlEnv,
+    command_name: str = "twist",
+    target_deg: float = 60.0,
+    std_deg: float = 15.0,
+    phase_start: float = 0.22,
+    phase_end: float = 0.36,
+) -> torch.Tensor:
+    """Optional shaping: Gaussian on beak pitch around target_deg during the grasp window."""
+    phase = _gp_phase(env, command_name)
+    gate = ((phase >= phase_start) & (phase < phase_end)).float()
+    return gate * torch.exp(-((beak_pitch(env) - target_deg) / std_deg) ** 2)
+
+
+def object_pos_rel_grasp_point(env: ManagerBasedRlEnv, asset_name: str = "object") -> torch.Tensor:
+    """CRITIC-ONLY: object position minus grasp point, in the robot base frame."""
+    robot: Entity = env.scene["robot"]
+    obj: Entity = env.scene[asset_name]
+    rel = obj.data.root_link_pos_w - _gg_grasp_point(env)
+    rot = matrix_from_quat(robot.data.root_link_quat_w)
+    return torch.bmm(rot.transpose(1, 2), rel.unsqueeze(-1)).squeeze(-1)
+
+
+def object_size_obs(env: ManagerBasedRlEnv, asset_name: str = "object") -> torch.Tensor:
+    """CRITIC-ONLY: object half-extents."""
+    return _gg_object_half(env, asset_name)
+
+
+def mouth_angle_obs(env: ManagerBasedRlEnv, joint_name: str = "passive_mouth") -> torch.Tensor:
+    """CRITIC-ONLY: jaw angle (rad)."""
+    robot: Entity = env.scene["robot"]
+    c = _gg_cache(env)
+    if "mouth_joint_id" not in c:
+        ids, _ = robot.find_joints(joint_name)
+        c["mouth_joint_id"] = ids[0]
+    return robot.data.joint_pos[:, c["mouth_joint_id"]].unsqueeze(-1)
+
+
+def grasp_contacts_obs(env: ManagerBasedRlEnv, asset_name: str = "object") -> torch.Tensor:
+    """CRITIC-ONLY: [object touches jaw pad, upper pad, floor]."""
+    st = grasp_state(env, asset_name)
+    return torch.stack([st["jaw"], st["upper"], st["floor"]], dim=-1).float()
+
+
+def joint_overspeed_penalty(
+    env: ManagerBasedRlEnv,
+    threshold: float = 5.0,
+    asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+) -> torch.Tensor:
+    """-sum over the 14 servos of max(0, |qvel| - threshold)^2 (rad/s). Self-negating (<= 0): POSITIVE weight.
+    Free below the threshold, so slow big motions cost nothing; an XL330 tops out near 10-12 rad/s at 7.4 V and a
+    whip at that speed is what overheats and strips gears (Rémi's veto on thrashing)."""
+    asset = env.scene[asset_cfg.name]
+    v = _servo_joint_vel(env, asset)
+    return -torch.clamp(v.abs() - threshold, min=0.0).pow(2).sum(-1)
+
+
+def beak_bisector(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """Angle of the open beak's bisector below horizontal, degrees: head pitch + jaw opening / 2 (the plane halfway
+    between the upper mandible and the jaw). 90 = Rémi's "beak from the sky": the mouth opens straight at the floor."""
+    return beak_pitch(env) + 0.5 * torch.rad2deg(mouth_angle_obs(env).squeeze(-1))
+
+
+def beak_bisector_pref(
+    env: ManagerBasedRlEnv,
+    command_name: str = "twist",
+    target_deg: float = 90.0,
+    std_deg: float = 10.0,
+    phase_start: float = 0.20,
+    phase_end: float = 0.33,
+) -> torch.Tensor:
+    """Gaussian on the beak bisector around target_deg during the final descent and the bite."""
+    phase = _gp_phase(env, command_name)
+    gate = ((phase >= phase_start) & (phase < phase_end)).float()
+    return gate * torch.exp(-((beak_bisector(env) - target_deg) / std_deg) ** 2)
+
+
+def approach_lateral_speed_penalty(
+    env: ManagerBasedRlEnv,
+    command_name: str = "twist",
+    height: float = 0.05,
+    phase_end: float = 0.30,
+    asset_name: str = "object",
+) -> torch.Tensor:
+    """-horizontal speed (m/s) of the grasp point while it is less than `height` above the object centre and the
+    mouth has not started closing. Self-negating (<= 0): POSITIVE weight. The last centimetres must come straight
+    down, or the beak sweeps the object (Rémi: "it goes sideways and then the beak collides with the ground")."""
+    c = _gg_cache(env)
+    gp = _gg_grasp_point(env)
+    prev = c.get("gp_prev")
+    c["gp_prev"] = gp.clone()
+    if prev is None or prev.shape != gp.shape:
+        return torch.zeros(env.num_envs, device=env.device)
+    v = torch.norm(gp[:, :2] - prev[:, :2], dim=-1) / env.step_dt
+    v = torch.where(env.episode_length_buf <= 1, torch.zeros_like(v), v)       # no jump across a reset
+    obj: Entity = env.scene[asset_name]
+    above = gp[:, 2] - obj.data.root_link_pos_w[:, 2]
+    gate = ((above < height) & (_gp_phase(env, command_name) < phase_end)).float()
+    return -gate * torch.clamp(v, max=1.0)
+
+
+def joint_limit_proximity_penalty(
+    env: ManagerBasedRlEnv,
+    margin: float = 0.08,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot", joint_names=(r".*hip_yaw.*", r".*hip_roll.*")),
+) -> torch.Tensor:
+    """-sum over the selected joints of (max(0, margin - distance to the nearer hard limit) / margin)^2.
+    Self-negating (<= 0): POSITIVE weight. AGENTS.md's fix for joints parking on hard limits (the stock
+    dof_pos_limits only fires in the last ~7.5 % of range). Run 3 iteration 2000 crouched with both hip yaws and both
+    hip rolls on their stops, the left hip yaw at 0.93 N.m peak / 0.39 N.m RMS: a servo pushing into its own stop."""
+    asset: Entity = env.scene[asset_cfg.name]
+    ids = asset_cfg.joint_ids
+    q = asset.data.joint_pos[:, ids]
+    lim = asset.data.joint_pos_limits[:, ids]          # (num_envs, n, 2)
+    dist = torch.minimum(q - lim[..., 0], lim[..., 1] - q)
+    return -(torch.clamp(margin - dist, min=0.0) / margin).pow(2).sum(-1)
+
+
+def action_target_overrun_l1(
+    env: ManagerBasedRlEnv,
+    limits: list,
+    action_name: str = "joint_pos",
+    asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+) -> torch.Tensor:
+    """POSITIVE cost (-> negative weight): summed rad by which the RAW commanded target (default + action * scale)
+    exceeds each joint's range. The applied target is hard-clamped (BaseActionCfg.clip), so this teaches the network
+    itself to stay in range, which is what matters on the robot: robotd only clamps to the servo's full turn (±π).
+    (Same idea as the stomp env's action_target_overrun_l1 on emotions-stomp, summed instead of averaged.)"""
+    term = env.action_manager.get_term(action_name)
+    asset = env.scene[asset_cfg.name]
+    target = _servo_default_joint_pos(env, asset) + term.raw_action * float(getattr(term.cfg, "scale", 1.0))
+    lims = torch.tensor(limits, device=env.device, dtype=target.dtype)
+    over = torch.clamp(lims[:, 0].unsqueeze(0) - target, min=0.0) + torch.clamp(target - lims[:, 1].unsqueeze(0), min=0.0)
+    return torch.nan_to_num(over, nan=0.0).sum(dim=-1)
+
+
+# --------------------------------------------------------------------------- #
+# Expressive body motions (2026-10-28): phase-indexed reference tracking       #
+# --------------------------------------------------------------------------- #
+# The reference lives in tasks/expressive_motions.py (REF_CHANNELS: trunk roll / pitch / yaw-from-start / height
+# offset + the 4 head joints as offsets from HOME). The start heading and the start foot positions are captured
+# LAZILY in the first EX_CAPTURE_STEPS policy steps of each episode (the robot is dropped from 0.12-0.13 m at reset
+# and lands within ~3 steps), from inside the reward path, once per env step.
+from mjlab_microduck.tasks import expressive_motions as _exm
+
+EX_CAPTURE_STEPS = 6
+
+
+def _ex_trunk_rpy(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """ZYX Euler (roll, pitch, yaw) of the root (trunk_base), (N, 3)."""
+    q = env.scene["robot"].data.root_link_quat_w
+    w, x, y, z = q[:, 0], q[:, 1], q[:, 2], q[:, 3]
+    roll = torch.atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + y * y))
+    pitch = torch.asin(torch.clamp(2.0 * (w * y - z * x), -1.0, 1.0))
+    yaw = torch.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
+    return torch.stack((roll, pitch, yaw), dim=-1)
+
+
+def _ex_feet_pos(env: ManagerBasedRlEnv) -> torch.Tensor:
+    robot: Entity = env.scene["robot"]
+    c = _ex_cache(env)
+    if "feet_ids" not in c:
+        c["feet_ids"] = robot.find_sites(("left_foot", "right_foot"), preserve_order=True)[0]
+    return robot.data.site_pos_w[:, c["feet_ids"], :]
+
+
+def _ex_cache(env: ManagerBasedRlEnv) -> dict:
+    c = getattr(env, "_ex_cache", None)
+    if c is None:
+        c = {"step": -1, "yaw0": torch.zeros(env.num_envs, device=env.device),
+             "feet0": torch.zeros(env.num_envs, 2, 3, device=env.device)}
+        env._ex_cache = c
+    return c
+
+
+def _ex_update(env: ManagerBasedRlEnv) -> dict:
+    """Capture the start heading / foot positions during the first steps of each episode (once per env step)."""
+    c = _ex_cache(env)
+    if c["step"] != env.common_step_counter:
+        c["step"] = env.common_step_counter
+        cap = env.episode_length_buf <= EX_CAPTURE_STEPS
+        if cap.any():
+            c["yaw0"] = torch.where(cap, _ex_trunk_rpy(env)[:, 2], c["yaw0"])
+            c["feet0"] = torch.where(cap[:, None, None], _ex_feet_pos(env), c["feet0"])
+    return c
+
+
+def _ex_ref(env: ManagerBasedRlEnv, motion: str, command_name: str) -> torch.Tensor:
+    return _exm.reference(_exm.get_motion(motion), _gp_phase(env, command_name))
+
+
+def _ex_state(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """Measured values in REF_CHANNELS order (offsets from the standing pose), (N, 8)."""
+    c = _ex_update(env)
+    robot: Entity = env.scene["robot"]
+    rpy = _ex_trunk_rpy(env)
+    yaw = torch.atan2(torch.sin(rpy[:, 2] - c["yaw0"]), torch.cos(rpy[:, 2] - c["yaw0"]))
+    dz = robot.data.root_link_pos_w[:, 2] - _ex_feet_pos(env)[:, :, 2].mean(dim=1) - _exm.STAND_HEIGHT
+    head = (_servo_joint_pos(env, robot) - _servo_default_joint_pos(env, robot))[:, 5:9]
+    return torch.cat((rpy[:, :2], yaw[:, None], dz[:, None], head), dim=-1)
+
+
+def ex_track(
+    env: ManagerBasedRlEnv,
+    motion: str,
+    channels: tuple,
+    std: float,
+    command_name: str = "twist",
+) -> torch.Tensor:
+    """Mean over `channels` of exp(-((measured - reference) / std)^2). Positive weight."""
+    idx = [_exm.CH[ch] for ch in channels]
+    err = (_ex_state(env) - _ex_ref(env, motion, command_name))[:, idx]
+    return torch.nan_to_num(torch.exp(-(err / std) ** 2).mean(dim=-1), nan=0.0)
+
+
+def ex_feet_drift(env: ManagerBasedRlEnv, max_dist: float = 0.05) -> torch.Tensor:
+    """COST (>= 0, negative weight): summed horizontal displacement of both feet from their start position (m)."""
+    c = _ex_update(env)
+    d = torch.linalg.norm(_ex_feet_pos(env)[:, :, :2] - c["feet0"][:, :, :2], dim=-1)
+    return torch.nan_to_num(torch.clamp(d, max=max_dist).sum(dim=-1), nan=0.0)
+
+
+def ex_feet_lift(env: ManagerBasedRlEnv, tol: float = 0.003, max_h: float = 0.05) -> torch.Tensor:
+    """COST (>= 0, negative weight): summed foot-site height above its start height, beyond `tol` (m)."""
+    c = _ex_update(env)
+    h = _ex_feet_pos(env)[:, :, 2] - c["feet0"][:, :, 2] - tol
+    return torch.nan_to_num(torch.clamp(h, min=0.0, max=max_h).sum(dim=-1), nan=0.0)
+
+
+def ex_foot_slip(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """COST (>= 0, negative weight): summed horizontal foot-site speed (m/s); the feet are meant to stay planted."""
+    robot: Entity = env.scene["robot"]
+    _ex_feet_pos(env)
+    v = robot.data.site_lin_vel_w[:, _ex_cache(env)["feet_ids"], :2]
+    return torch.nan_to_num(torch.linalg.norm(v, dim=-1).sum(dim=-1), nan=0.0)
+
+
+def ex_settle_legs(
+    env: ManagerBasedRlEnv,
+    settle_from: float = 0.88,
+    ramp: float = 0.04,
+    std: float = 0.15,
+    command_name: str = "twist",
+) -> torch.Tensor:
+    """Back to the standing pose at the end: leg joints near HOME, gated (cosine ramp) for φ >= settle_from."""
+    robot: Entity = env.scene["robot"]
+    phi = _gp_phase(env, command_name)
+    gate = 0.5 - 0.5 * torch.cos(torch.pi * torch.clamp((phi - settle_from) / ramp, 0.0, 1.0))
+    dq = (_servo_joint_pos(env, robot) - _servo_default_joint_pos(env, robot))[:, [0, 1, 2, 3, 4, 9, 10, 11, 12, 13]]
+    return torch.nan_to_num(gate * torch.exp(-(dq / std) ** 2).mean(dim=-1), nan=0.0)
+
+
+def ex_reference_obs(env: ManagerBasedRlEnv, motion: str, command_name: str = "twist") -> torch.Tensor:
+    """Critic: the reference (8)."""
+    return torch.nan_to_num(_ex_ref(env, motion, command_name), nan=0.0)
+
+
+def ex_error_obs(env: ManagerBasedRlEnv, motion: str, command_name: str = "twist") -> torch.Tensor:
+    """Critic: measured - reference (8)."""
+    c = _ex_cache(env)
+    if c["step"] < 0:
+        return torch.zeros(env.num_envs, len(_exm.REF_CHANNELS), device=env.device)
+    return torch.nan_to_num(_ex_state(env) - _ex_ref(env, motion, command_name), nan=0.0)
+
+
+def ex_feet_offset_obs(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """Critic: both feet's displacement from their start position (6)."""
+    c = _ex_cache(env)
+    if c["step"] < 0:
+        return torch.zeros(env.num_envs, 6, device=env.device)
+    return torch.nan_to_num((_ex_feet_pos(env) - c["feet0"]).reshape(env.num_envs, 6), nan=0.0)
+
+
+# ── Round 2 (2026-10-28 night): velocity tracking of the oscillations, head-dive guard, still settle ──────────────
+def _ex_rate(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """Measured trunk rates (N, 4) in TRUNK_CHANNELS order: ZYX Euler rates (roll, pitch, yaw; rad/s) from the body
+    angular velocity, and d/dt of the dz channel (root z speed - mean foot-site z speed, m/s)."""
+    robot: Entity = env.scene["robot"]
+    rpy = _ex_trunk_rpy(env)
+    cr, sr = torch.cos(rpy[:, 0]), torch.sin(rpy[:, 0])
+    cp = torch.clamp(torch.cos(rpy[:, 1]), min=0.1)
+    tp = torch.sin(rpy[:, 1]) / cp
+    w = robot.data.root_link_ang_vel_b
+    p, q, r = w[:, 0], w[:, 1], w[:, 2]
+    droll = p + sr * tp * q + cr * tp * r
+    dpitch = cr * q - sr * r
+    dyaw = (sr * q + cr * r) / cp
+    _ex_feet_pos(env)
+    vz_feet = robot.data.site_lin_vel_w[:, _ex_cache(env)["feet_ids"], 2].mean(dim=1)
+    ddz = robot.data.root_link_lin_vel_w[:, 2] - vz_feet
+    return torch.stack((droll, dpitch, dyaw, ddz), dim=-1)
+
+
+def ex_track_rate(
+    env: ManagerBasedRlEnv,
+    motion: str,
+    channel: str,
+    std: float,
+    command_name: str = "twist",
+) -> torch.Tensor:
+    """exp(-((measured rate - reference rate) / std)^2) on one trunk channel. Positive weight. Rewards moving WITH
+    the reference's oscillation (phase and amplitude), which a position kernel narrower than the amplitude does not."""
+    i = _exm.TRUNK_CHANNELS.index(channel)
+    ref = _exm.reference_rate(_exm.get_motion(motion), _gp_phase(env, command_name))[:, _exm.CH[channel]]
+    err = _ex_rate(env)[:, i] - ref
+    return torch.nan_to_num(torch.exp(-(err / std) ** 2), nan=0.0)
+
+
+def ex_head_dev_cost(
+    env: ManagerBasedRlEnv,
+    motion: str,
+    channels: tuple = ("neck_pitch",),
+    free: float = 0.3,
+    command_name: str = "twist",
+) -> torch.Tensor:
+    """COST (>= 0, negative weight): summed |channel - reference| beyond `free` rad (round 1's neck dive). Any
+    REF_CHANNELS channel works: the head joints, or the trunk roll (the dance's right leans, 2026-10-30)."""
+    idx = [_exm.CH[ch] for ch in channels]
+    err = (_ex_state(env) - _ex_ref(env, motion, command_name))[:, idx]
+    return torch.nan_to_num(torch.clamp(err.abs() - free, min=0.0).sum(dim=-1), nan=0.0)
+
+
+def ex_settle_still(
+    env: ManagerBasedRlEnv,
+    settle_from: float = 0.88,
+    ramp: float = 0.04,
+    command_name: str = "twist",
+) -> torch.Tensor:
+    """COST (>= 0, negative weight): summed squared servo joint speed, gated (cosine ramp) for φ >= settle_from, so
+    the stand net receives a still robot at the hand-back."""
+    robot: Entity = env.scene["robot"]
+    phi = _gp_phase(env, command_name)
+    gate = 0.5 - 0.5 * torch.cos(torch.pi * torch.clamp((phi - settle_from) / ramp, 0.0, 1.0))
+    return torch.nan_to_num(gate * _servo_joint_vel(env, robot).pow(2).sum(dim=-1), nan=0.0)
+
+
+def ex_settle_legs_dev(
+    env: ManagerBasedRlEnv,
+    settle_from: float = 0.88,
+    ramp: float = 0.04,
+    free: float = 0.03,
+    command_name: str = "twist",
+) -> torch.Tensor:
+    """COST (>= 0, negative weight): summed |leg joint - HOME| beyond `free` rad over the 10 leg servos, gated (cosine
+    ramp) for φ >= settle_from: a LINEAR pull back to the stand pose for the hand-back (dance v3, 2026-10-30). The
+    Gaussian settle_legs kernel (std 0.15) has little gradient 0.2 rad away: the r2 dance ended ~13° off HOME at the
+    hips / ankles and the stand net stepped and turned up to 28° after φ = 1."""
+    robot: Entity = env.scene["robot"]
+    phi = _gp_phase(env, command_name)
+    gate = 0.5 - 0.5 * torch.cos(torch.pi * torch.clamp((phi - settle_from) / ramp, 0.0, 1.0))
+    dq = (_servo_joint_pos(env, robot) - _servo_default_joint_pos(env, robot))[:, [0, 1, 2, 3, 4, 9, 10, 11, 12, 13]]
+    return torch.nan_to_num(gate * torch.clamp(dq.abs() - free, min=0.0).sum(dim=-1), nan=0.0)

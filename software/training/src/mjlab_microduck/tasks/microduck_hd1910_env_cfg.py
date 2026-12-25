@@ -111,12 +111,13 @@ def make_hd1910_actuator_cfg() -> FeetechBamActuatorCfg:
     )
 
 
-def make_microduck_hd1910_velocity_env_cfg(
-    play: bool = False,
-    rough: bool = False,
-) -> ManagerBasedRlEnvCfg:
-    cfg = make_microduck_velocity_env_cfg(play=play, rough=rough)
-    # The base factory uses a module-level EntityCfg shared by other tasks.
+def apply_hd1910(cfg: ManagerBasedRlEnvCfg) -> ManagerBasedRlEnvCfg:
+    """Swap any Microduck task's robot for the Feetech build, in place.
+
+    Changes only the robot (servos, supply, mass) and its mass randomization;
+    rewards, observations, commands and events stay those of the base task.
+    """
+    # The base factories use module-level EntityCfgs shared by other tasks.
     # Copy before replacing actuators, including nested home-pose dictionaries.
     robot = deepcopy(cfg.scene.entities["robot"])
     assert robot.articulation is not None
@@ -125,6 +126,13 @@ def make_microduck_hd1910_velocity_env_cfg(
     cfg.scene.entities["robot"] = robot
     apply_hd1910_mass_dr(cfg)
     return cfg
+
+
+def make_microduck_hd1910_velocity_env_cfg(
+    play: bool = False,
+    rough: bool = False,
+) -> ManagerBasedRlEnvCfg:
+    return apply_hd1910(make_microduck_velocity_env_cfg(play=play, rough=rough))
 
 
 MicroduckHD1910RlCfg = replace(
