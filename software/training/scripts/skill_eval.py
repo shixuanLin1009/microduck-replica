@@ -27,13 +27,13 @@ from mjlab.tasks.registry import load_env_cfg
 from mjlab_microduck.tasks import mdp as microduck_mdp
 
 TASKS = {
-    "standup": "Mjlab-StandUp-Flat-MicroDuck-HD1910",
-    "kick-right": "Mjlab-BallKickRight-Flat-MicroDuck-HD1910",
-    "kick-left": "Mjlab-BallKickLeft-Flat-MicroDuck-HD1910",
-    "hop": "Mjlab-Hop-Flat-MicroDuck-HD1910",
-    "dance": "Mjlab-Dance-Flat-MicroDuck-HD1910",
-    "backflip": "Mjlab-Backflip-Flat-MicroDuck-HD1910",
-    "frontflip": "Mjlab-FrontFlip-Flat-MicroDuck-HD1910",
+    "standup": "Mjlab-StandUp-Flat-MicroDuck-HD1910FT",
+    "kick-right": "Mjlab-BallKickRight-Flat-MicroDuck-HD1910FT",
+    "kick-left": "Mjlab-BallKickLeft-Flat-MicroDuck-HD1910FT",
+    "hop": "Mjlab-Hop-Flat-MicroDuck-HD1910FT",
+    "dance": "Mjlab-Dance-Flat-MicroDuck-HD1910FT",
+    "backflip": "Mjlab-Backflip-Flat-MicroDuck-HD1910FT",
+    "frontflip": "Mjlab-FrontFlip-Flat-MicroDuck-HD1910FT",
 }
 SECONDS = {
     "standup": 8.0, "kick-right": 5.0, "kick-left": 5.0, "hop": 3.0,

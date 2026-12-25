@@ -4,6 +4,9 @@
 不是本项目自行辨识或测量的结果。感谢 LuwuDynamics 的公开分享。
 即使后续使用这套参数自行训练走路策略，舵机模型参数仍应注明此来源。
 
+`feetech_hd1910_7_4V_m6.json` 是飞特官方的参数，`HD1910FT` 任务使用，来源见
+[training-isaaclab/params](../../../../../training-isaaclab/params/README.md)。本页以下内容只讲陆吾那份。
+
 ## 固定来源
 
 - 项目：[LuwuDynamics/xgoduck_rl](https://github.com/LuwuDynamics/xgoduck_rl)

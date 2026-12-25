@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 import torch
+from bam.model import load_model
 from mjlab.tasks.registry import list_tasks, load_env_cfg, load_rl_cfg
 
 from mjlab_microduck.actuator.feetech_bam import FeetechBamActuatorCfg
@@ -27,7 +28,7 @@ BASES = {
 
 
 def task_id(skill):
-    return f"Mjlab-{skill}-Flat-MicroDuck-HD1910"
+    return f"Mjlab-{skill}-Flat-MicroDuck-HD1910FT"
 
 
 @pytest.mark.parametrize("skill", BASES)
@@ -57,6 +58,22 @@ def test_kick_foot_sides():
     y = {s: load_env_cfg(task_id(f"BallKick{s}")).events["reset_ball"].params["offset"][1]
          for s in ("Left", "Right")}
     assert y["Left"] > 0 > y["Right"]
+
+
+def test_skills_use_feetechs_own_servo_fit():
+    robot = load_env_cfg(task_id("Hop")).scene.entities["robot"]
+    model = load_model(robot.articulation.actuators[0].json_path)
+    act = model.actuator
+    assert type(act).__name__ == "HD1910Actuator"
+    assert (model.kt.value, model.R.value) == pytest.approx((0.5644993, 2.9664762), rel=1e-6)
+    assert act.get_extra_inertia() == pytest.approx(0.00182738611)
+    # Control law of Feetech's ftservo-bam: 0.163 * kp * error, clipped to +-0.97.
+    act.kp, act.vin = 5.0, 7.4
+    assert act.compute_control(0.1, 0.0, 0.0, 0.005) == pytest.approx(7.4 * 0.163 * 5 * 0.1)
+    assert act.compute_control(9.0, 0.0, 0.0, 0.005) == pytest.approx(7.4 * 0.97)
+    # The walking tasks stay on LuwuDynamics' fit.
+    walk = load_env_cfg("Mjlab-Velocity-Flat-MicroDuck-HD1910").scene.entities["robot"]
+    assert walk.articulation.actuators[0].json_path.endswith("/1910_m6.json")
 
 
 def _hop_env(vz, air, active=True, gz=-1.0):

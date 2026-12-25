@@ -1,4 +1,7 @@
-"""Microduck geometry with LuwuDynamics' public 1910 M6 actuator baseline.
+"""Microduck geometry with a 1910 M6 actuator fit: LuwuDynamics' or Feetech's own.
+
+The "HD1910" tasks (walking, balance) use LuwuDynamics' fit, the "HD1910FT" tasks
+(the skills) Feetech's, as in software/training-isaaclab.
 
 Parameters and provenance: robot/hd1910/. This does not replace the robot's
 calibration or runtime gain/IMU integration.
@@ -36,6 +39,7 @@ from .microduck_velocity_env_cfg import MicroduckRlCfg, make_microduck_velocity_
 
 
 HD1910_M6_JSON = Path(__file__).resolve().parents[1] / "robot" / "hd1910" / "1910_m6.json"
+HD1910FT_M6_JSON = HD1910_M6_JSON.with_name("feetech_hd1910_7_4V_m6.json")
 
 # --- Feetech replica physical parameters (edit here, or use the env var) ---
 XL330_MODEL_MASS_KG = 0.7372  # total mass of the shipped MJCF (reference only)
@@ -98,9 +102,9 @@ def apply_hd1910_mass_dr(cfg: ManagerBasedRlEnvCfg) -> None:
     term.params["alpha_range"] = (math.log(lo) / 2.0, math.log(hi) / 2.0)
 
 
-def make_hd1910_actuator_cfg() -> FeetechBamActuatorCfg:
+def make_hd1910_actuator_cfg(json_path: Path = HD1910_M6_JSON) -> FeetechBamActuatorCfg:
     return FeetechBamActuatorCfg(
-        json_path=str(HD1910_M6_JSON),
+        json_path=str(json_path),
         target_names_expr=(r"^(?!passive_).*",),
         kp_fw=HD1910_KP_FW,
         vin_range=HD1910_VIN_RANGE,
@@ -111,7 +115,9 @@ def make_hd1910_actuator_cfg() -> FeetechBamActuatorCfg:
     )
 
 
-def apply_hd1910(cfg: ManagerBasedRlEnvCfg) -> ManagerBasedRlEnvCfg:
+def apply_hd1910(
+    cfg: ManagerBasedRlEnvCfg, json_path: Path = HD1910_M6_JSON
+) -> ManagerBasedRlEnvCfg:
     """Swap any Microduck task's robot for the Feetech build, in place.
 
     Changes only the robot (servos, supply, mass) and its mass randomization;
@@ -121,7 +127,7 @@ def apply_hd1910(cfg: ManagerBasedRlEnvCfg) -> ManagerBasedRlEnvCfg:
     # Copy before replacing actuators, including nested home-pose dictionaries.
     robot = deepcopy(cfg.scene.entities["robot"])
     assert robot.articulation is not None
-    robot.articulation.actuators = (make_hd1910_actuator_cfg(),)
+    robot.articulation.actuators = (make_hd1910_actuator_cfg(json_path),)
     robot.spec_fn = hd1910_spec_fn(robot.spec_fn)
     cfg.scene.entities["robot"] = robot
     apply_hd1910_mass_dr(cfg)

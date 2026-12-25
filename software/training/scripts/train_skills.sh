@@ -23,8 +23,8 @@ failed=0
 for item in "$@"; do
   skill=${item%%:*} iters=${item##*:}
   name=${TASK[$skill]:?unknown skill $skill}
-  task="Mjlab-$name-Flat-MicroDuck-HD1910"
-  runs="logs/rsl_rl/microduck_hd1910_${name,,}"
+  task="Mjlab-$name-Flat-MicroDuck-HD1910FT"
+  runs="logs/rsl_rl/microduck_hd1910ft_${name,,}"
   log="$OUT/$skill.log"
   echo "[$(date +%T)] $skill: $iters iterations, $ENVS envs"
   if uv run train "$task" --env.scene.num-envs "$ENVS" --agent.max-iterations "$iters" >"$log" 2>&1 &&

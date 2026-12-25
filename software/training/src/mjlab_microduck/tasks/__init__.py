@@ -81,6 +81,7 @@ from .microduck_expressive_env_cfg import (
 )
 from .microduck_hop_env_cfg import MicroduckHopRlCfg, make_microduck_hop_env_cfg
 from .microduck_hd1910_env_cfg import (
+    HD1910FT_M6_JSON,
     MicroduckHD1910RlCfg,
     apply_hd1910,
     make_microduck_hd1910_velocity_env_cfg,
@@ -108,7 +109,7 @@ for _terrain, _rough in (("Flat", False), ("Rough", True)):
         runner_cls=MicroduckOnPolicyRunner,
     )
 
-# Feetech versions of the skills. Rewards and observations are those of the base
+# Feetech versions of the skills, with Feetech's own servo fit (HD1910FT). Rewards and observations are those of the base
 # task; only the robot differs. Dance and Backflip come from unmerged branches of
 # pollen-robotics/microduck_rl (expressive-motions, feat/backflip); Hop and
 # FrontFlip exist only here.
@@ -122,13 +123,13 @@ for _skill, _make_cfg, _kw, _rl_cfg in (
     ("FrontFlip", make_microduck_backflip_env_cfg, {"forward": True}, MicroduckBackflipRlCfg),
 ):
     register_mjlab_task(
-        task_id=f"Mjlab-{_skill}-Flat-MicroDuck-HD1910",
-        env_cfg=apply_hd1910(_make_cfg(**_kw)),
-        play_env_cfg=apply_hd1910(_make_cfg(play=True, **_kw)),
+        task_id=f"Mjlab-{_skill}-Flat-MicroDuck-HD1910FT",
+        env_cfg=apply_hd1910(_make_cfg(**_kw), HD1910FT_M6_JSON),
+        play_env_cfg=apply_hd1910(_make_cfg(play=True, **_kw), HD1910FT_M6_JSON),
         rl_cfg=replace(
             deepcopy(_rl_cfg),
-            experiment_name=f"microduck_hd1910_{_skill.lower()}",
-            run_name="hd1910_m6_luwu",
+            experiment_name=f"microduck_hd1910ft_{_skill.lower()}",
+            run_name="hd1910_m6_feetech",
             logger="tensorboard",
         ),
         runner_cls=MicroduckOnPolicyRunner,

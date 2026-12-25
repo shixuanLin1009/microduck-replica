@@ -395,8 +395,8 @@ def test_task_is_registered():
 
     tasks = list_tasks()
     # This repo registers only the HD1910 versions (upstream: the XL330 ones).
-    assert "Mjlab-Backflip-Flat-MicroDuck-HD1910" in tasks
-    assert "Mjlab-FrontFlip-Flat-MicroDuck-HD1910" in tasks
+    assert "Mjlab-Backflip-Flat-MicroDuck-HD1910FT" in tasks
+    assert "Mjlab-FrontFlip-Flat-MicroDuck-HD1910FT" in tasks
 
 
 def test_backlash_variant_keeps_the_plate_and_the_entity_order():

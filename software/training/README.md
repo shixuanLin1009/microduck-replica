@@ -34,12 +34,15 @@ uv run --frozen train Mjlab-Velocity-Flat-MicroDuck-HD1910 \
 |---|---|
 | `Mjlab-Velocity-Flat-MicroDuck-HD1910` | HD1910 平地速度任务 |
 | `Mjlab-Velocity-Rough-MicroDuck-HD1910` | HD1910 地形速度任务 |
-| `Mjlab-StandUp-Flat-MicroDuck-HD1910` | 跌倒爬起（趴、仰、侧、坐都会站起来） |
-| `Mjlab-BallKick{Right,Left}-Flat-MicroDuck-HD1910` | 右脚 / 左脚踢球 |
-| `Mjlab-Hop-Flat-MicroDuck-HD1910` | 原地小跳一次，落地站稳才付大部分奖励。本仓库自写，官方没有无弹簧脚的跳跃任务 |
-| `Mjlab-Dance-Flat-MicroDuck-HD1910` | 18 秒跳舞（官方 `expressive-motions` 分支的 Tremendous-V4，双脚不离地） |
-| `Mjlab-Backflip-Flat-MicroDuck-HD1910` | 后空翻，由一块模拟“人手”的托板抛起（官方 `feat/backflip` 分支） |
-| `Mjlab-FrontFlip-Flat-MicroDuck-HD1910` | 前空翻，同一做法镜像。本仓库自写 |
+| `Mjlab-StandUp-Flat-MicroDuck-HD1910FT` | 跌倒爬起（趴、仰、侧、坐都会站起来） |
+| `Mjlab-BallKick{Right,Left}-Flat-MicroDuck-HD1910FT` | 右脚 / 左脚踢球 |
+| `Mjlab-Hop-Flat-MicroDuck-HD1910FT` | 原地小跳一次，落地站稳才付大部分奖励。本仓库自写，官方没有无弹簧脚的跳跃任务 |
+| `Mjlab-Dance-Flat-MicroDuck-HD1910FT` | 18 秒跳舞（官方 `expressive-motions` 分支的 Tremendous-V4，双脚不离地） |
+| `Mjlab-Backflip-Flat-MicroDuck-HD1910FT` | 后空翻，由一块模拟“人手”的托板抛起（官方 `feat/backflip` 分支） |
+| `Mjlab-FrontFlip-Flat-MicroDuck-HD1910FT` | 前空翻，同一做法镜像。本仓库自写 |
+
+`HD1910` 用陆吾的舵机参数，`HD1910FT` 用飞特官方参数（[来源](../training-isaaclab/params/README.md)）；
+哪份更接近真机还没在台架上验证。
 
 动作任务一次训完、导出、评估并录像：`bash scripts/train_skills.sh`（可只选几个，见脚本开头）。
 单独评估一个 ONNX：`uv run scripts/skill_eval.py hop policy.onnx`，官方 XL330 策略也能放进来比较。
