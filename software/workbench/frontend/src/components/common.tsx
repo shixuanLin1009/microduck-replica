@@ -17,7 +17,12 @@ const STATUS: Record<Job['status'], { label: string; color: string }> = {
 export function StatusBadge({ status }: { status: Job['status'] }) {
   const { label, color } = STATUS[status];
   return (
-    <Badge color={color} variant="light" style={{ flexShrink: 0 }}>
+    <Badge
+      color={color}
+      variant="light"
+      style={{ flexShrink: 0 }}
+      styles={{ label: { overflow: 'visible' } }}
+    >
       {label}
     </Badge>
   );

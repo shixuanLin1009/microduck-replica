@@ -15,15 +15,17 @@ function JobRow({ job }: { job: Job }) {
         <Anchor component={Link} to={`/jobs/${job.id}`} size="sm" fw={600} truncate>
           {job.name}
         </Anchor>
-        <Text size="xs" c="dimmed" truncate>
-          {job.settings.task}
-        </Text>
+        <Group gap={6} wrap="nowrap">
+          <EngineBadge engine={job.settings.engine} />
+          <Text size="xs" c="dimmed" truncate>
+            {job.settings.task}
+          </Text>
+        </Group>
       </Stack>
-      <Group gap="xs" wrap="nowrap">
+      <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
         <Text size="xs" c="dimmed" visibleFrom="xs">
           {formatTime(job.ended_at ?? job.created_at)}
         </Text>
-        <EngineBadge engine={job.settings.engine} />
         <StatusBadge status={job.status} />
         <StopButton job={job} />
       </Group>
