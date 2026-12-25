@@ -6,7 +6,7 @@ stage: domain randomization stays on, pushes and early terminations are off. The
 same as those of ``software/training/scripts/skill_eval.py``. Run it from the Isaac Lab folder:
 
     uv run --no-sync python .../scripts/skill_eval.py hop model_4999.pt --json hop.json --onnx hop.onnx
-    uv run --no-sync python .../scripts/skill_eval.py hop model_4999.pt --num_envs 4 --video hop.mp4
+    uv run --no-sync python .../scripts/skill_eval.py hop model_4999.pt --num_envs 1 --video hop.mp4
 """
 
 import argparse
@@ -65,7 +65,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--json", type=Path, help="also write the result here")
     parser.add_argument("--onnx", type=Path, help="export the policy here")
-    parser.add_argument("--video", type=Path, help="film the robots into this MP4; use few environments")
+    parser.add_argument("--video", type=Path, help="film into this MP4; use --num_envs 1")
     add_launcher_args(parser)
     args = parser.parse_args()
     sys.argv = sys.argv[:1]  # Hydra reads what is left
@@ -93,8 +93,9 @@ def prepare(cfg, skill: str, args: argparse.Namespace, video_dir: str) -> None:
     elif skill in ("backflip", "frontflip"):
         cfg.events.draw_toss.params["hold_range"] = (1.0, 2.0)
     if args.video:
-        cfg.scene.env_spacing = 0.8
-        cfg.sim.visualizer_cfgs = VisualizerCfg(eye=(1.6, -1.6, 0.8), lookat=(0.0, 0.0, 0.2))
+        # A single robot stands at the origin; the flips fly about 0.7 m high.
+        side, height = (1.15, 0.38) if skill in ("backflip", "frontflip") else (0.55, 0.1)
+        cfg.sim.visualizer_cfgs = VisualizerCfg(eye=(side, -side, height + 0.15), lookat=(0.0, 0.0, height))
         cfg.video_recorders = [
             VideoRecorderCfg(source="viz:newton", output_dir=video_dir, video_length=round(SKILLS[skill][1] / 0.02))
         ]

@@ -43,7 +43,7 @@ for item in "$@"; do
     $python "$here/scripts/skill_eval.py" "$skill" "$ckpt" --json "$OUT/$skill.json" --onnx "$OUT/$skill.onnx" >>"$log" 2>&1; then
     echo "[$(date +%T)] $skill: $ckpt"
     grep '^RESULT' "$log" | tail -1
-    $python "$here/scripts/skill_eval.py" "$skill" "$ckpt" --num_envs 4 --video "$OUT/$skill.mp4" >>"$log" 2>&1 ||
+    $python "$here/scripts/skill_eval.py" "$skill" "$ckpt" --num_envs 1 --video "$OUT/$skill.mp4" >>"$log" 2>&1 ||
       echo "[$(date +%T)] $skill: video failed, see $log"
   else
     echo "[$(date +%T)] $skill: FAILED, see $log"

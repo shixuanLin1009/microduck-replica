@@ -35,7 +35,15 @@ def test_every_skill_uses_the_feetech_robot_and_the_walking_interface(skill):
     assert cfg.events.mass_inertia.params["target_mass_kg"] == c.total_mass_kg()
     assert cfg.events.mass_inertia.params["asset_cfg"].body_names == [".*"]
     assert cfg.sim.dt * cfg.decimation == pytest.approx(0.02)
+    for physics in (cfg.sim.physics.default, cfg.sim.physics.newton_mjwarp):
+        assert (physics.solver_cfg.iterations, physics.solver_cfg.ls_iterations) == (100, 50)
     assert list(vars(cfg.actions)) == list(vars(walk.actions))
+
+
+def test_solver_changes_reach_the_default_preset():
+    flip, dance = _load("Backflip").sim.physics.default, _load("Dance").sim.physics.default
+    assert (flip.solver_cfg.nconmax, flip.solver_cfg.njmax) == (50, 200)
+    assert (dance.solver_cfg.cone, dance.solver_cfg.impratio) == ("elliptic", 10.0)
 
 
 def test_experiment_names_are_distinct():

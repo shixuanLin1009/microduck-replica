@@ -17,7 +17,7 @@ from isaaclab.sim.spawners.materials import UsdPhysicsRigidBodyMaterialCfg
 from isaaclab.utils.configclass import configclass
 
 from . import flip_mdp
-from .base import MIRROR_LOSS_CFG, TERRAIN_SHAPE_EXPR, SkillPPORunnerCfg, iterations
+from .base import MIRROR_LOSS_CFG, TERRAIN_SHAPE_EXPR, SkillPPORunnerCfg, iterations, set_solver
 from .pollen import ballkick_env_cfg as kick
 from .pollen import mdp
 from .pollen.names import (
@@ -234,8 +234,7 @@ class BackflipEnvCfg(KickRightEnvCfg):
         self.episode_length_s = 7.6
         self.scene.feet_ground_contact.update_period = self.sim.dt
         self.scene.robot_ground_contact.update_period = self.sim.dt
-        solver = self.sim.physics.newton_mjwarp.solver_cfg
-        solver.nconmax, solver.njmax = 50, 200  # the plate adds contacts
+        set_solver(self, nconmax=50, njmax=200)  # the plate adds contacts
 
 
 @configclass

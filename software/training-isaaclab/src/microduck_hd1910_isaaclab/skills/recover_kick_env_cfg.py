@@ -2,7 +2,7 @@
 
 from isaaclab.utils.configclass import configclass
 
-from .base import ROBOT_CFG, SkillPPORunnerCfg, feetech_mass
+from .base import CONTACT_SOLVER, ROBOT_CFG, SkillPPORunnerCfg, feetech_mass, set_solver
 from .pollen import ballkick_env_cfg as kick
 from .pollen import standup_env_cfg as standup
 
@@ -22,6 +22,10 @@ class StandUpEnvCfg(standup.MicroDuckStandUpFlatEnvCfg):
     scene: StandUpSceneCfg = StandUpSceneCfg(num_envs=4096, env_spacing=2.0)
     events: StandUpEventsCfg = StandUpEventsCfg()
 
+    def __post_init__(self):
+        super().__post_init__()
+        set_solver(self, **CONTACT_SOLVER)
+
 
 @configclass
 class KickSceneCfg(kick.MicroDuckBallKickSceneCfg):
@@ -39,6 +43,10 @@ class KickRightEnvCfg(kick.MicroDuckBallKickFlatEnvCfg):
 
     scene: KickSceneCfg = KickSceneCfg(num_envs=4096, env_spacing=2.0)
     events: KickEventsCfg = KickEventsCfg()
+
+    def __post_init__(self):
+        super().__post_init__()
+        set_solver(self, **CONTACT_SOLVER)
 
 
 @configclass

@@ -12,7 +12,7 @@ from isaaclab.sensors import ContactSensorCfg
 from isaaclab.utils.configclass import configclass
 
 from . import dance_mdp
-from .base import TERRAIN_SHAPE_EXPR, SkillPPORunnerCfg, iterations
+from .base import TERRAIN_SHAPE_EXPR, SkillPPORunnerCfg, iterations, set_solver
 from .dance_motion import PERIOD_S, peak_rate
 from .flip_env_cfg import FOOT_SHAPE_EXPR
 from .pollen import ballkick_env_cfg as kick
@@ -241,8 +241,7 @@ class DanceEnvCfg(KickRightEnvCfg):
         self.scene.feet_ground_contact.update_period = self.sim.dt
         self.scene.head_impact_contact.update_period = self.sim.dt
         # Feet stay planted while the trunk throws itself around: stiffer friction cone.
-        solver = self.sim.physics.newton_mjwarp.solver_cfg
-        solver.cone, solver.impratio = "elliptic", 10.0
+        set_solver(self, cone="elliptic", impratio=10.0)
 
 
 @configclass

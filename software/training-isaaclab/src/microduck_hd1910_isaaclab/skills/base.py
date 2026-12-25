@@ -35,6 +35,20 @@ def feetech_mass() -> EventTerm:
     )
 
 
+CONTACT_SOLVER = {"iterations": 100, "ls_iterations": 50}
+"""The walking tasks' limits. The originals' 10 / 20 stop many contact solves short.
+
+A world that converges earlier stops earlier, so on a GPU this costs no measurable time.
+"""
+
+
+def set_solver(cfg, **values) -> None:
+    """Change MuJoCo Warp settings in both names of the preset: ``default`` is a copy, not an alias."""
+    for physics in (cfg.sim.physics.default, cfg.sim.physics.newton_mjwarp):
+        for name, value in values.items():
+            setattr(physics.solver_cfg, name, value)
+
+
 @configclass
 class SkillPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     """The MicroDuck family's PPO recipe. Subclasses set the name and the iteration budget."""
