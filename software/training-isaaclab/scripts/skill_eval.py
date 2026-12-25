@@ -83,6 +83,7 @@ def prepare(cfg, skill: str, args: argparse.Namespace, video_dir: str) -> None:
             setattr(cfg.terminations, name, None)
     if skill == "standup":
         cfg.curriculum.ground_state_mix = None
+        cfg.events.lean = None
         cfg.events.set_ground_state.params.update(
             face_down_prob=0.4, face_up_prob=0.4, sitting_prob=0.2, standing_prob=0.0
         )

@@ -1,8 +1,20 @@
 """Get up and ball kick: Isaac Lab's own tasks with the HD-1910 robot."""
 
+import math
+
+from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.utils.configclass import configclass
 
-from .base import CONTACT_SOLVER, ROBOT_CFG, SkillPPORunnerCfg, feetech_mass, set_solver
+from . import recover_mdp
+from .base import (
+    CONTACT_SOLVER,
+    NONFOOT_SHAPE_EXPR,
+    ROBOT_CFG,
+    SkillPPORunnerCfg,
+    feetech_mass,
+    ground_sensor,
+    set_solver,
+)
 from .pollen import ballkick_env_cfg as kick
 from .pollen import standup_env_cfg as standup
 
@@ -10,11 +22,19 @@ from .pollen import standup_env_cfg as standup
 @configclass
 class StandUpSceneCfg(standup.MicroDuckStandUpSceneCfg):
     robot = ROBOT_CFG
+    nonfoot_ground_contact = ground_sensor(NONFOOT_SHAPE_EXPR)
 
 
 @configclass
 class StandUpEventsCfg(standup.EventsCfg):
     mass_inertia = feetech_mass()
+    lean = EventTerm(
+        func=recover_mdp.lean_some_robots, mode="reset", params={"prob": 0.3, "max_pitch": math.radians(80.0)}
+    )
+
+
+SHARE_OFF_FEET = 0.2
+"""Share of the standing rewards left while the head or the body still rests on the ground."""
 
 
 @configclass
@@ -24,6 +44,19 @@ class StandUpEnvCfg(standup.MicroDuckStandUpFlatEnvCfg):
 
     def __post_init__(self):
         super().__post_init__()
+        self.scene.nonfoot_ground_contact.update_period = self.sim.dt
+        for name, func in (
+            ("pose_stand_legs", recover_mdp.joint_pose_gaussian),
+            ("height_stand", recover_mdp.root_height_gaussian),
+            ("height_stand_sharp", recover_mdp.root_height_gaussian),
+            ("upright_sharp", recover_mdp.upright_gaussian_at_height),
+            ("standing_composite", recover_mdp.standing_composite_score),
+            ("body_pose_tracking", recover_mdp.body_pose_tracking_6d),
+        ):
+            term = getattr(self.rewards, name)
+            term.func = func
+            term.params["share"] = SHARE_OFF_FEET
+        self.rewards.upright_linear.weight = 3.0
         set_solver(self, **CONTACT_SOLVER)
 
 

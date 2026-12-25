@@ -12,13 +12,11 @@ from isaaclab.managers import ObservationTermCfg as ObsTerm
 from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.managers import SceneEntityCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
-from isaaclab.sensors import ContactSensorCfg
 from isaaclab.sim.spawners.materials import UsdPhysicsRigidBodyMaterialCfg
 from isaaclab.utils.configclass import configclass
 
 from . import flip_mdp
-from .base import MIRROR_LOSS_CFG, TERRAIN_SHAPE_EXPR, SkillPPORunnerCfg, iterations, set_solver
-from .hop_env_cfg import NONFOOT_SHAPE_EXPR
+from .base import MIRROR_LOSS_CFG, NONFOOT_SHAPE_EXPR, SkillPPORunnerCfg, ground_sensor, iterations, set_solver
 from .pollen import ballkick_env_cfg as kick
 from .pollen import mdp
 from .pollen.names import (
@@ -50,14 +48,6 @@ FOOT_SHAPE_EXPR = (
 )
 
 
-def _ground_sensor(shape_expr: str) -> ContactSensorCfg:
-    return ContactSensorCfg(
-        prim_path="{ENV_REGEX_NS}/Robot/Geometry/trunk_base",
-        sensor_shape_prim_expr=[shape_expr],
-        filter_shape_prim_expr=[TERRAIN_SHAPE_EXPR],
-    )
-
-
 @configclass
 class FlipSceneCfg(KickSceneCfg):
     ball = None
@@ -75,9 +65,9 @@ class FlipSceneCfg(KickSceneCfg):
         ),
         init_state=RigidObjectCfg.InitialStateCfg(pos=(0.0, 0.0, PLATE_Z0)),
     )
-    feet_ground_contact = _ground_sensor(FOOT_SHAPE_EXPR)
-    nonfoot_ground_contact = _ground_sensor(NONFOOT_SHAPE_EXPR)
-    robot_ground_contact = _ground_sensor(MICRODUCK_ALLCOLLISIONS_COLLIDER_SHAPE_EXPR)
+    feet_ground_contact = ground_sensor(FOOT_SHAPE_EXPR)
+    nonfoot_ground_contact = ground_sensor(NONFOOT_SHAPE_EXPR)
+    robot_ground_contact = ground_sensor(MICRODUCK_ALLCOLLISIONS_COLLIDER_SHAPE_EXPR)
 
 
 @configclass

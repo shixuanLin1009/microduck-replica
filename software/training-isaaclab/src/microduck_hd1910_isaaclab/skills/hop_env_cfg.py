@@ -7,15 +7,13 @@ from isaaclab.managers import ObservationTermCfg as ObsTerm
 from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.managers import SceneEntityCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
-from isaaclab.sensors import ContactSensorCfg
 from isaaclab.utils.configclass import configclass
 
 from . import hop_mdp
-from .base import CONTROL_DT, TERRAIN_SHAPE_EXPR, SkillPPORunnerCfg, iterations
+from .base import CONTROL_DT, NONFOOT_SHAPE_EXPR, SkillPPORunnerCfg, ground_sensor, iterations
 from .pollen import ballkick_env_cfg as kick
 from .pollen import mdp
 from .pollen.names import (
-    MICRODUCK_ALLCOLLISIONS_COLLIDER_XFORMS,
     MICRODUCK_FOOT_BODY_NAMES,
     MICRODUCK_JOINT_NAMES,
 )
@@ -29,19 +27,12 @@ _COMMAND = {"command_name": "base_velocity"}
 # and 50 for the landing; a crash costs 10, so only a landed jump is worth it.
 CRASH_COST = 10.0
 
-_NONFOOT = [n for n in MICRODUCK_ALLCOLLISIONS_COLLIDER_XFORMS if "foot" not in n]
-NONFOOT_SHAPE_EXPR = "{ENV_REGEX_NS}/Robot/Geometry/trunk_base/(.*/)?(" + "|".join(_NONFOOT) + ")/[^/]*"
-
 
 @configclass
 class HopSceneCfg(KickSceneCfg):
     ball = None
     support_foot_ground_contact = None
-    nonfoot_ground_contact = ContactSensorCfg(
-        prim_path="{ENV_REGEX_NS}/Robot/Geometry/trunk_base",
-        sensor_shape_prim_expr=[NONFOOT_SHAPE_EXPR],
-        filter_shape_prim_expr=[TERRAIN_SHAPE_EXPR],
-    )
+    nonfoot_ground_contact = ground_sensor(NONFOOT_SHAPE_EXPR)
 
 
 @configclass

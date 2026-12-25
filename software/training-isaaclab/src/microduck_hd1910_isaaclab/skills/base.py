@@ -2,6 +2,7 @@
 
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import SceneEntityCfg
+from isaaclab.sensors import ContactSensorCfg
 from isaaclab.utils.configclass import configclass
 
 from isaaclab_rl.rsl_rl import RslRlMLPModelCfg, RslRlOnPolicyRunnerCfg, RslRlPpoAlgorithmCfg, RslRlSymmetryCfg
@@ -10,11 +11,23 @@ from .. import constants as c
 from ..events import scale_robot_mass
 from ..robot import MICRODUCK_HD1910_FT_ALLCOLLISIONS_CFG
 from .pollen.mdp.symmetry import compute_mirror_states
-from .pollen.names import MICRODUCK_STEPS_PER_ITERATION
+from .pollen.names import MICRODUCK_ALLCOLLISIONS_COLLIDER_XFORMS, MICRODUCK_STEPS_PER_ITERATION
 
 ROBOT_CFG = MICRODUCK_HD1910_FT_ALLCOLLISIONS_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
 TERRAIN_SHAPE_EXPR = "/World/ground/.*"
 CONTROL_DT = 0.02
+
+_NONFOOT = [n for n in MICRODUCK_ALLCOLLISIONS_COLLIDER_XFORMS if "foot" not in n]
+NONFOOT_SHAPE_EXPR = "{ENV_REGEX_NS}/Robot/Geometry/trunk_base/(.*/)?(" + "|".join(_NONFOOT) + ")/[^/]*"
+
+
+def ground_sensor(shape_expr: str) -> ContactSensorCfg:
+    """Contact between the robot's shapes that match ``shape_expr`` and the terrain only."""
+    return ContactSensorCfg(
+        prim_path="{ENV_REGEX_NS}/Robot/Geometry/trunk_base",
+        sensor_shape_prim_expr=[shape_expr],
+        filter_shape_prim_expr=[TERRAIN_SHAPE_EXPR],
+    )
 
 
 def iterations(count: int) -> int:

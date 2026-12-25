@@ -160,6 +160,9 @@ class DanceRewardsCfg:
     head_dev = _deviation(("head_pitch", "head_yaw"), -5.0, 0.25)
     head_roll_dev = _deviation(("head_roll",), -5.0, 0.15)
     trunk_roll_dev = _deviation(("roll",), -10.0, 0.05)
+    # The original leaves the pitch out. The first policy then did not lean at all: 19.5 degrees off, the
+    # same as standing still.
+    trunk_pitch_dev = _deviation(("pitch",), -10.0, 0.05)
     trunk_yaw_dev = _deviation(("yaw",), -10.0, 0.05)
 
     settle_legs = RewTerm(func=dance_mdp.settle_pose, weight=4.0, params={"asset_cfg": LEG_CFG})

@@ -206,3 +206,18 @@ def test_a_landed_jump_pays_once_in_proportion_to_the_flight(env):
 @pytest.mark.parametrize("flight,z,cos", [(0.0, 0.115, 1.0), (0.1, 0.09, 1.0), (0.1, 0.115, 0.5)])
 def test_no_landing_pay_without_a_jump_or_when_crouched_or_tilted(env, flight, z, cos):
     assert _land(env, flight, z, cos) == 0.0
+
+
+@pytest.mark.parametrize(
+    "name", ["pose_stand_legs", "height_stand", "height_stand_sharp", "upright_sharp", "standing_composite", "body_pose_tracking"]
+)
+def test_the_get_up_task_pays_little_for_standing_on_the_head(name, monkeypatch):
+    from microduck_hd1910_isaaclab.skills import recover_mdp
+
+    term = getattr(_load("StandUp").rewards, name)
+    on_body = SimpleNamespace(value=False)
+    monkeypatch.setattr(recover_mdp, "touches_ground", lambda e, sensor: torch.tensor([on_body.value]))
+    monkeypatch.setattr(recover_mdp.mdp, term.func.__name__, lambda *a, **k: torch.ones(1))
+    assert term.func(None, **term.params).item() == pytest.approx(1.0)
+    on_body.value = True
+    assert term.func(None, **term.params).item() == pytest.approx(0.2)
