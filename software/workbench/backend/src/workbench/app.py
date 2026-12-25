@@ -8,6 +8,7 @@ from typing import Annotated
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
@@ -82,6 +83,10 @@ def create_app(config: Config, frontend: Path = FRONTEND, tailscale: str | None 
         redoc_url=None,
         openapi_url="/api/openapi.json",
     )
+
+    # Curves, parts and the page itself shrink to half or less, which matters over Tailscale.
+    # Added first, so it is innermost: the check below hides an answer's size from what is outside.
+    app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=4)
 
     # The page can start programs, so other web sites must not be able to use it. The host check
     # defeats DNS rebinding; the origin check defeats requests sent from another site.
@@ -270,7 +275,10 @@ def create_app(config: Config, frontend: Path = FRONTEND, tailscale: str | None 
         root = frontend.resolve()
         file = (root / path).resolve()
         if path and file.is_relative_to(root) and file.is_file():
-            return FileResponse(file)
+            # The build puts a hash of the content in these names, so they never change.
+            built = file.parent == root / "assets"
+            kept = "public, max-age=31536000, immutable" if built else "no-cache"
+            return FileResponse(file, headers={"Cache-Control": kept})
         if not (root / "index.html").is_file():
             raise HTTPException(503, "前端還沒有建置，請執行 start.sh")
         return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache"})
