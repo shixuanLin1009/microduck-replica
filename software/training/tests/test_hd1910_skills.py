@@ -61,7 +61,8 @@ def test_kick_foot_sides():
 
 def _hop_env(vz, air, active=True, gz=-1.0):
     cmd = SimpleNamespace(
-        active=torch.tensor([active]), best_speed=torch.zeros(1), best_flight=torch.zeros(1)
+        active=torch.tensor([active]), best_speed=torch.zeros(1), best_flight=torch.zeros(1),
+        settled=torch.zeros(1), landing_paid=torch.zeros(1, dtype=torch.bool),
     )
     robot = SimpleNamespace(data=SimpleNamespace(
         root_link_lin_vel_w=torch.tensor([[0.0, 0.0, vz]]),
@@ -96,6 +97,32 @@ def test_hop_pays_nothing_untriggered_or_tipped_over(kw):
 
 def test_hop_one_foot_down_is_not_flight():
     assert mdp.hop_flight_time_gain(_hop_env(vz=0.0, air=[0.2, 0.0])).item() == 0.0
+
+
+def _landing_payout(best_flight, gz, steps=40):
+    env = _hop_env(vz=0.0, air=[0.0, 0.0], active=False, gz=gz)
+    env.command_manager.get_term("twist").best_flight[:] = best_flight
+    return [mdp.hop_landing(env).item() * 0.02 for _ in range(steps)]
+
+
+def test_hop_landing_pays_once_after_settling():
+    pay = _landing_payout(best_flight=0.1, gz=-1.0)
+    assert sum(pay) == pytest.approx(0.5)  # half of a full 0.2 s flight, once
+    assert 13 <= next(i for i, p in enumerate(pay) if p > 0) <= 15  # after 0.3 s
+
+
+@pytest.mark.parametrize("best_flight,gz", [(0.0, -1.0), (0.1, 0.0)])
+def test_hop_landing_needs_a_jump_and_an_upright_robot(best_flight, gz):
+    assert sum(_landing_payout(best_flight, gz)) == 0.0
+
+
+def test_hop_takeoff_earns_no_more_than_a_crash_costs():
+    cfg = make_microduck_hop_env_cfg()
+    rewards = cfg.rewards
+    dt = cfg.sim.mujoco.timestep * cfg.decimation
+    takeoff = rewards["hop_takeoff_speed"].weight + rewards["hop_flight_time"].weight
+    assert takeoff + rewards["crash"].weight * dt <= 0
+    assert rewards["hop_landing"].weight > takeoff
 
 
 def test_hop_idle_airborne_only_costs_when_told_to_stand():

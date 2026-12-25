@@ -7481,10 +7481,11 @@ def balance_nonfoot_contact(env):
 # is the open-loop form the robot runtime already plays for one-shot skills
 # (command [1, 0, 0] for the skill's duration, then the unwind command [0, 0, 0]).
 #
-# Both jump rewards pay the INCREASE of a per-trigger best value, not the value
-# itself: holding or repeating a jump inside one trigger pays nothing more, so
-# there is no per-step jackpot to farm. They are divided by step_dt, so a term's
-# weight is its total payout for one saturated jump.
+# Takeoff speed and flight time pay the INCREASE of a per-trigger best value, not
+# the value itself: holding or repeating a jump inside one trigger pays nothing
+# more, so there is no per-step jackpot to farm. hop_landing pays once per trigger,
+# after the robot has stood on both feet again. All are divided by step_dt, so a
+# term's weight is its total payout for one saturated jump.
 # ─────────────────────────────────────────────────────────────────────────────
 
 
@@ -7498,6 +7499,8 @@ class HopCommand(UniformVelocityCommand):
         self.delay = torch.zeros(n, device=dev)      # s of standing before the trigger
         self.best_speed = torch.zeros(n, device=dev)   # m/s, this trigger
         self.best_flight = torch.zeros(n, device=dev)  # s, this trigger
+        self.settled = torch.zeros(n, device=dev)      # s upright on both feet
+        self.landing_paid = torch.zeros(n, dtype=torch.bool, device=dev)
 
     @property
     def command(self) -> torch.Tensor:
@@ -7513,6 +7516,8 @@ class HopCommand(UniformVelocityCommand):
         self.delay[env_ids] = lo + (hi - lo) * torch.rand(len(env_ids), device=self.device)
         self.best_speed[env_ids] = 0.0
         self.best_flight[env_ids] = 0.0
+        self.settled[env_ids] = 0.0
+        self.landing_paid[env_ids] = False
         self.vel_command_b[env_ids] = 0.0
 
     def compute(self, dt: float) -> None:
@@ -7602,6 +7607,30 @@ def hop_flight_time_gain(
     return gain / max_flight_s / env.step_dt
 
 
+def hop_landing(
+    env: ManagerBasedRlEnv,
+    command_name: str = "twist",
+    sensor_name: str = "feet_ground_contact",
+    max_flight_s: float = 0.2,
+    min_flight_s: float = 0.04,
+    settle_s: float = 0.3,
+    min_cos: float = 0.94,
+) -> torch.Tensor:
+    """Pay a jump once, after it has been landed: both feet down and upright for settle_s.
+
+    Proportional to the flight time of the jump. The first Hop training paid the
+    whole jump at takeoff and learned to dive forward and crash; most of the
+    payout now needs a landing. May fall due after the trigger has ended.
+    """
+    cmd = env.command_manager.get_term(command_name)
+    air = env.scene.sensors[sensor_name].data.current_air_time[:, :2]
+    planted = (torch.nan_to_num(air, nan=1.0) <= 0).all(dim=1) & _hop_upright(env, min_cos)
+    cmd.settled = torch.where(planted, cmd.settled + env.step_dt, torch.zeros_like(cmd.settled))
+    due = (cmd.best_flight >= min_flight_s) & (cmd.settled >= settle_s) & ~cmd.landing_paid
+    cmd.landing_paid = cmd.landing_paid | due
+    return due.float() * cmd.best_flight.clamp(max=max_flight_s) / max_flight_s / env.step_dt
+
+
 def hop_idle_airborne(
     env: ManagerBasedRlEnv,
     command_name: str = "twist",
@@ -7620,9 +7649,18 @@ def horizontal_speed_l2(env: ManagerBasedRlEnv) -> torch.Tensor:
 
 
 def hop_progress(env: ManagerBasedRlEnv, command_name: str = "twist") -> torch.Tensor:
-    """Critic-only: what is left to earn in this trigger (time, best speed, best flight)."""
+    """Critic-only: what is left to earn in this trigger."""
     cmd = env.command_manager.get_term(command_name)
-    return torch.stack([cmd.time - cmd.delay, cmd.best_speed, cmd.best_flight * 5.0], dim=1)
+    return torch.stack(
+        [
+            cmd.time - cmd.delay,
+            cmd.best_speed,
+            cmd.best_flight * 5.0,
+            cmd.settled.clamp(max=1.0),
+            cmd.landing_paid.float(),
+        ],
+        dim=1,
+    )
 # ─────────────────────────────────────────────────────────────────────────────
 # BACKFLIP — launcher plate ("the operator's hands")
 #

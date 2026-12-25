@@ -14,6 +14,7 @@ from copy import deepcopy
 from dataclasses import replace
 
 from mjlab.envs import ManagerBasedRlEnvCfg
+from mjlab.envs.mdp import is_terminated
 from mjlab.managers import ObservationTermCfg, RewardTermCfg, TerminationTermCfg
 from mjlab.sensor import ContactMatch, ContactSensorCfg
 
@@ -26,11 +27,15 @@ from mjlab_microduck.tasks.microduck_ball_kick_env_cfg import (
 EPISODE_LENGTH_S = 8.0  # two to three triggers
 HOP_S = 0.8             # trigger length; also the skill duration on the robot
 
-# Total payout of one saturated jump (the terms pay increments, see mdp.py). The
-# standing stack pays about 6 per second, so even a 0.1 s flight (15) is worth
-# the crouch it needs.
-TAKEOFF_SPEED_WEIGHT = 20.0
-FLIGHT_TIME_WEIGHT = 30.0
+# Total payout of one saturated jump (see mdp.py). The standing stack pays about 6
+# per second. Leaving the ground pays at most 10, less than a crash costs, so only
+# a landed jump is worth it. With 20 + 30 at takeoff and no landing term or crash
+# cost, 5000 iterations learned to dive forward and fall (0 of 512 still standing).
+TAKEOFF_SPEED_WEIGHT = 5.0
+FLIGHT_TIME_WEIGHT = 5.0
+LANDING_WEIGHT = 50.0
+CRASH_COST = 10.0
+CONTROL_DT = 0.02
 
 
 def make_microduck_hop_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
@@ -87,6 +92,11 @@ def make_microduck_hop_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     cfg.rewards["hop_flight_time"] = RewardTermCfg(
         func=microduck_mdp.hop_flight_time_gain, weight=FLIGHT_TIME_WEIGHT
     )
+    cfg.rewards["hop_landing"] = RewardTermCfg(
+        func=microduck_mdp.hop_landing, weight=LANDING_WEIGHT
+    )
+    # Divided by the control step, so one crash costs CRASH_COST in total.
+    cfg.rewards["crash"] = RewardTermCfg(func=is_terminated, weight=-CRASH_COST / CONTROL_DT)
     cfg.rewards["hop_idle_airborne"] = RewardTermCfg(
         func=microduck_mdp.hop_idle_airborne, weight=-3.0
     )

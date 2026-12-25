@@ -169,6 +169,8 @@ def main() -> None:
     def snapshot():
         d = robot.data
         air = env.scene.sensors["feet_ground_contact"].data.current_air_time[:, :2]
+        if args.skill == "hop":
+            record(crashed=microduck_mdp.balance_nonfoot_contact(env))
         record(
             g=d.projected_gravity_b,
             z=d.root_link_pos_w[:, 2] - env.scene.terrain.env_origins[:, 2],
@@ -240,14 +242,18 @@ def main() -> None:
         )
     else:
         on = round(0.5 / dt)
-        flight = s["flight"][on:].max(0).values
+        # Only an upright robot that has not touched the ground with anything but
+        # its feet is flying: lying on the back also keeps both feet in the air.
+        ok = (s["crashed"].int().cumsum(0) == 0) & (-s["g"][..., 2] > 0.87)
+        flight = (s["flight"] * ok)[on:].max(0).values
+        flew = flight >= 0.04
         z0 = s["z"][on]
         out.update(
-            flew_pct=pct((flight >= 0.04) & ~fell), flight_s=med(flight),
+            flew_pct=pct(flew), landed_pct=pct(flew & standing_end), flight_s=med(flight),
             ballistic_height_cm=round(100 * 9.81 * med(flight) ** 2 / 8, 2),
-            trunk_rise_cm=round(100 * med(s["z"][on:].max(0).values - z0), 2),
+            trunk_rise_cm=round(100 * med((s["z"] * ok)[on:].max(0).values - z0), 2),
             drift_cm=round(100 * med((s["xy"][-1] - s["xy"][on]).norm(dim=1)), 1),
-            fell_pct=pct(fell), standing_end_pct=pct(standing_end),
+            fell_pct=pct(fell | s["crashed"].any(0)), standing_end_pct=pct(standing_end),
         )
     print("RESULT " + json.dumps(out))
     if args.json_file:

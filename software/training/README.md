@@ -36,7 +36,7 @@ uv run --frozen train Mjlab-Velocity-Flat-MicroDuck-HD1910 \
 | `Mjlab-Velocity-Rough-MicroDuck-HD1910` | HD1910 地形速度任务 |
 | `Mjlab-StandUp-Flat-MicroDuck-HD1910` | 跌倒爬起（趴、仰、侧、坐都会站起来） |
 | `Mjlab-BallKick{Right,Left}-Flat-MicroDuck-HD1910` | 右脚 / 左脚踢球 |
-| `Mjlab-Hop-Flat-MicroDuck-HD1910` | 原地小跳一次。本仓库自写，官方没有无弹簧脚的跳跃任务 |
+| `Mjlab-Hop-Flat-MicroDuck-HD1910` | 原地小跳一次，落地站稳才付大部分奖励。本仓库自写，官方没有无弹簧脚的跳跃任务 |
 | `Mjlab-Dance-Flat-MicroDuck-HD1910` | 18 秒跳舞（官方 `expressive-motions` 分支的 Tremendous-V4，双脚不离地） |
 | `Mjlab-Backflip-Flat-MicroDuck-HD1910` | 后空翻，由一块模拟“人手”的托板抛起（官方 `feat/backflip` 分支） |
 | `Mjlab-FrontFlip-Flat-MicroDuck-HD1910` | 前空翻，同一做法镜像。本仓库自写 |
