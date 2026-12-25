@@ -69,7 +69,7 @@ class MjlabConfig(EngineConfig):
         "Mjlab-Velocity-Rough-MicroDuck-HD1910",
     ]
     project: str = "mjlab_microduck"
-    libraries: list[str] = ["mjlab.tasks.velocity", "mjlab.envs.mdp"]
+    libraries: list[str] = ["mjlab.tasks.velocity", "mjlab.envs.mdp", "mjlab.sim"]
 
 
 class EnginesConfig(_Section):

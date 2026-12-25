@@ -310,6 +310,36 @@ def test_tasks_registered_in_a_loop(tmp_path):
     assert guess("microduck_hd1910_dance") == (None, False)
 
 
+def test_terms_that_code_names(tmp_path):
+    lines = """\
+from lib import base
+
+def make():
+    cfg = base()
+    critic = cfg.observations["critic"].terms
+    critic["height"] = Term(func=mdp.height)
+    for name, weight in [
+        ("head", 1.0),
+        ("trunk", 2.0),
+    ]:
+        cfg.rewards[name] = Term(weight=weight)
+        cfg.rewards[f"{name}_rate"] = Term(weight=0.5)
+    return cfg
+
+register_mjlab_task(task_id="T", env_cfg=make())
+"""
+    index = CodeIndex([CodeFile("a.py", tmp_path / "a.py", True, "a")], {"a.py": lines})
+
+    def places(*where: str) -> list[int]:
+        return [ref.line for ref in index.task("T").settings(*where)]
+
+    assert places("observations", "height", "critic") == [6]
+    assert places("observations", "height", "actor") == []
+    assert places("rewards", "trunk") == [9]
+    assert places("rewards", "trunk_rate") == [12]
+    assert places("rewards", "unknown") == []
+
+
 def test_flatten():
     assert flatten({"a": {"b": 1, "c": [1, 2]}, "d": {}}, "env") == {
         "env.a.b": 1,

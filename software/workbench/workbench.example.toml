@@ -39,7 +39,7 @@ tasks = [
   "Mjlab-Velocity-Rough-MicroDuck-HD1910",
 ]
 project = "mjlab_microduck"
-libraries = ["mjlab.tasks.velocity", "mjlab.envs.mdp"]
+libraries = ["mjlab.tasks.velocity", "mjlab.envs.mdp", "mjlab.sim"]
 
 [robot]
 # MuJoCo description of the robot that the page of a run shows.

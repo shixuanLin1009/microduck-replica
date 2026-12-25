@@ -184,6 +184,44 @@ def _chain(node: ast.expr) -> list[str]:
             return []
 
 
+def _aliases(node: ast.stmt) -> dict[str, list[str]]:
+    """``terms = cfg.observations["critic"].terms`` in a function: what ``terms`` stands for."""
+    found = {}
+    if isinstance(node, ast.FunctionDef):
+        for item in ast.walk(node):
+            if isinstance(item, ast.Assign) and len(chain := _chain(item.value)) > 1:
+                found |= dict.fromkeys(_target_names(item), chain)
+    return found
+
+
+def _named_by_code(node: ast.stmt, section: str, term: str) -> list[ast.AST]:
+    """Where a term is set whose name is put together while the code runs:
+    ``cfg.rewards[name] = ...`` in a loop over a list, or ``cfg.rewards[f"{name}_rate"] = ...``."""
+    found = []
+    for item in ast.walk(node):
+        if not isinstance(item, ast.Assign) or not isinstance(item.targets[0], ast.Subscript):
+            continue
+        target = item.targets[0]
+        if _chain(target.value)[-1:] != [section]:
+            continue
+        if isinstance(target.slice, ast.JoinedStr):
+            parts = [
+                re.escape(str(part.value)) if isinstance(part, ast.Constant) else ".+"
+                for part in target.slice.values
+            ]
+            if any(part != ".+" for part in parts) and re.fullmatch("".join(parts), term):
+                found.append(item)
+        elif isinstance(target.slice, ast.Name):
+            # The list says the values of each term, so its entry is the place to change.
+            found += [
+                entry
+                for entry in ast.walk(node)
+                if isinstance(entry, ast.Tuple)
+                and any(isinstance(e, ast.Constant) and e.value == term for e in entry.elts)
+            ]
+    return found
+
+
 def _names(node: ast.AST) -> list[str]:
     return [child.id for child in ast.walk(node) if isinstance(child, ast.Name)]
 
@@ -427,8 +465,21 @@ class CodeIndex:
                 continue
             result.append(item)
             for base in item[1].bases:
+                if found := self._nested_class(item[0], base):
+                    queue.append(found)
                 queue += self._mentioned(item[0], base)
         return result
+
+    def _nested_class(self, module: _Module, node: ast.expr) -> tuple[_Module, ast.stmt] | None:
+        """``module.Outer.Inner`` or ``Outer.Inner``."""
+        if not isinstance(node, ast.Attribute):
+            return None
+        for owner, outer in self._mentioned(module, node.value):
+            if isinstance(outer, ast.ClassDef):
+                for item in outer.body:
+                    if isinstance(item, ast.ClassDef) and item.name == node.attr:
+                        return owner, item
+        return None
 
     def task(self, task: str) -> "TaskCode":
         registration = next((item for item in self.registrations if item.task == task), None)
@@ -501,8 +552,9 @@ class TaskCode:
         found: list[tuple[_Module, ast.AST, bool]] = []
         for module, node in self._reached:
             here = []
+            aliases = _aliases(node)
             for item in ast.walk(node):
-                here += self._assignments(item, section, term, group)
+                here += self._assignments(item, section, term, group, aliases)
             if group:
                 here += self._group_dict(node, group, term)
             # Of statements in one function, the last one counts.
@@ -513,6 +565,12 @@ class TaskCode:
             for item in node.body:
                 if isinstance(item, (ast.Assign, ast.AnnAssign)) and term in _target_names(item):
                     found.append((module, item, _sets_weight(item)))
+        if not found and not group:
+            found = [
+                (module, item, _sets_weight(item))
+                for module, node in self._reached
+                for item in _named_by_code(node, section, term)
+            ]
         refs, seen = [], set()
         for module, item, weight in found:
             ref = SettingRef(**self._index._ref(module, item), sets_weight=weight)
@@ -523,12 +581,18 @@ class TaskCode:
 
     @staticmethod
     def _assignments(
-        node: ast.AST, section: str, term: str, group: str | None
+        node: ast.AST,
+        section: str,
+        term: str,
+        group: str | None,
+        aliases: dict[str, list[str]],
     ) -> list[tuple[ast.AST, bool]]:
         if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             for target in targets:
                 chain = _chain(target)
+                if len(chain) > 1:
+                    chain = [*aliases.get(chain[0], chain[:1]), *chain[1:]]
                 if group:
                     # observations["actor"].terms["imu"] or observations.policy.imu
                     chain = [part for part in chain if part != "terms"]
