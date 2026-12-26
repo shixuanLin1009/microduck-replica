@@ -224,6 +224,7 @@ def test_turning_without_the_command_does_not_count(env):
 def test_turning_over_the_shoulder_does_not_count(env):
     env.data.root_link_quat_w = _wrap([[math.sin(0.5), 0.0, 0.0, math.cos(0.5)]])  # 57 degrees of roll
     assert _tumble(env, 1.0, -10.0) == (0.0, 0.0)
+    assert bool(tumble_mdp.over_the_shoulder(env, 45.0)[0]) and not bool(tumble_mdp.over_the_shoulder(env, 60.0)[0])
 
 
 def test_getting_up_pays_the_way_from_the_back_to_the_front_once(env):

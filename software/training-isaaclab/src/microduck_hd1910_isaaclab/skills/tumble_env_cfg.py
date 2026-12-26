@@ -7,6 +7,7 @@ from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationTermCfg as ObsTerm
 from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.managers import SceneEntityCfg
+from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.utils.configclass import configclass
 
 from . import tumble_mdp
@@ -111,6 +112,7 @@ class TumbleRewardsCfg:
 @configclass
 class TumbleTerminationsCfg(kick.TerminationsCfg):
     fell_over = None
+    over_the_shoulder = DoneTerm(func=tumble_mdp.over_the_shoulder, params={"max_tilt_deg": 45.0})
 
 
 @configclass

@@ -241,6 +241,11 @@ def out_of_plane(env) -> torch.Tensor:
     return _lateral_axis_z(env).square()
 
 
+def over_the_shoulder(env, max_tilt_deg: float) -> torch.Tensor:
+    """End the episode when the turn leaves its plane. Lost pay alone still left 76 degrees of tilt."""
+    return _update(env).lean > math.sin(math.radians(max_tilt_deg))
+
+
 def turned_obs(env) -> torch.Tensor:
     s = tumble_state(env)
     return torch.stack((s.turned, s.best), dim=-1) / TURN
