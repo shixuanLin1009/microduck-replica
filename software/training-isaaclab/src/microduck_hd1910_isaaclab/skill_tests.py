@@ -38,6 +38,7 @@ START_AT_S = 0.5
 MIN_FLIGHT_S = 0.04
 FULL_TURN_DEG = 330.0
 SECOND_TURN_DEG = 540.0
+MAX_DANCE_ERROR_DEG = 10.0
 
 
 # Get up ---------------------------------------------------------------------------------------
@@ -207,7 +208,10 @@ def watch_dance(env) -> dict:
 def judge_dance(env, seen, standing, dt):
     off = seen["error"][1:].square().mean(0).sqrt()  # (num_envs, channel)
     degrees = torch.rad2deg(off)
-    return standing, {
+    # Standing still through the dance is 19 degrees off in pitch and 15 in roll.
+    follows = (degrees[:, :3] < MAX_DANCE_ERROR_DEG).all(dim=1)
+    return standing & follows, {
+        "follows": follows,
         "roll_deg": degrees[:, 0],
         "pitch_deg": degrees[:, 1],
         "yaw_deg": degrees[:, 2],
@@ -256,6 +260,7 @@ SKILLS = {
         "watch": watch_dance,
         "judge": judge_dance,
         "metrics": {
+            "follows": ("跟上舞步", "%"),
             "roll_deg": ("左右傾誤差", "°"),
             "pitch_deg": ("前後傾誤差", "°"),
             "yaw_deg": ("轉向誤差", "°"),
