@@ -21,6 +21,8 @@ command = ["uv", "run", "--no-sync", "isaaclab", "train"]
 play_command = ["uv", "run", "--no-sync", "python"]
 # The page offers every task that your package registers and whose name fits this regular expression.
 task_filter = "HD1910"
+# The first in the list.
+default_task = "Replica-Velocity-Flat-MicroDuck-HD1910FT"
 # Your own task package, and the engine packages it builds on. Both are looked up where the
 # engine's Python finds them, and saved with every run.
 project = "microduck_hd1910_isaaclab"

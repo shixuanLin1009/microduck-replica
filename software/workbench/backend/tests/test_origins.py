@@ -270,6 +270,7 @@ def test_skill_of_another_checkout_is_offered_and_trained(config, checkouts, cli
         "walks": False,
         "checkout": str(skills / "training-isaaclab"),
     }
+    assert isaac["tasks"][0]["name"] == "Replica-Velocity-Flat-MicroDuck-HD1910FT"
     walk = tasks["Replica-Velocity-Flat-MicroDuck-HD1910"]
     assert walk["walks"] and walk["checkout"] is None
     # mjlab would write the runs of another checkout to a folder of its own.

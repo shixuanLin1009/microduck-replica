@@ -32,6 +32,8 @@ class EngineConfig(_Section):
     play_command: list[str]
     # Which of the tasks that the code registers are offered: a regular expression for the name.
     task_filter: str = "HD1910"
+    # Comes first in the list, so a new training starts with it.
+    default_task: str = ""
     # The Python package that holds your own tasks. Its whole project folder is saved with each run.
     project: str
     # Packages of the engine that the tasks build on; only these parts are saved.
@@ -45,6 +47,7 @@ class EngineConfig(_Section):
 
 class IsaacLabConfig(EngineConfig):
     root: Path = Path("~/IsaacLab-3.1")
+    default_task: str = "Replica-Velocity-Flat-MicroDuck-HD1910FT"
     command: list[str] = ["uv", "run", "--no-sync", "isaaclab", "train"]
     # Runs the workbench's own play and test program inside Isaac Lab's environment.
     play_command: list[str] = ["uv", "run", "--no-sync", "python"]

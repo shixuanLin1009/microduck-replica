@@ -87,7 +87,8 @@ class TaskCatalog:
                         walks=walks(task),
                         checkout=str(checkout.origin.project) if number else None,
                     )
-        return sorted(found.values(), key=lambda task: not task.walks)
+        first = engine_config(self._config, engine).default_task
+        return sorted(found.values(), key=lambda task: (task.name != first, not task.walks))
 
     def title(self, engine: EngineId, task: str) -> str | None:
         """From any checkout that describes the skill, also when the task itself is gone."""
