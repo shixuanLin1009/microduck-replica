@@ -13,7 +13,7 @@ import microduck_hd1910_isaaclab.tasks  # noqa: E402, F401  (registers the tasks
 from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry  # noqa: E402
 
 from microduck_hd1910_isaaclab import constants as c  # noqa: E402
-from microduck_hd1910_isaaclab.skills import flip_mdp, hop_mdp, tumble_mdp  # noqa: E402
+from microduck_hd1910_isaaclab.skills import flip_mdp, hop_mdp, recover_mdp, tumble_mdp  # noqa: E402
 
 SKILLS = ["StandUp", "KickRight", "KickLeft", "Hop", "Backflip", "FrontFlip", "BackTumble", "FrontTumble", "Dance"]
 ENTRY = "env_cfg_entry_point"
@@ -101,6 +101,8 @@ def env(monkeypatch):
         best_flight=torch.zeros(1),
         settled=torch.zeros(1),
         landing_paid=torch.tensor([False]),
+        time=torch.zeros(1),
+        delay=torch.zeros(1),
     )
     fake = SimpleNamespace(
         num_envs=1, device="cpu", step_dt=0.02, common_step_counter=0,
@@ -214,6 +216,25 @@ def test_a_tumble_pays_one_turn_and_extra_in_the_air(env, direction):
     assert _tumble(env, 1.0, -10.0 * direction) == pytest.approx((0.5, 0.5), abs=0.02)
 
 
+def test_turning_without_the_command_does_not_count(env):
+    env.command.delay[:] = 1.0
+    assert _tumble(env, 1.0, -10.0) == (0.0, 0.0)
+
+
+def test_turning_over_the_shoulder_does_not_count(env):
+    env.data.root_link_quat_w = _wrap([[math.sin(0.5), 0.0, 0.0, math.cos(0.5)]])  # 57 degrees of roll
+    assert _tumble(env, 1.0, -10.0) == (0.0, 0.0)
+
+
+def test_getting_up_pays_the_way_from_the_back_to_the_front_once(env):
+    recover_mdp.reset_turn_to_front(env, None)
+    paid = 0.0
+    for gx in (-1.0, -0.5, 0.0, -1.0, 0.5, 1.0, 0.0, 1.0):
+        env.data.projected_gravity_b = _wrap([[gx, 0.0, 0.0]])
+        paid += recover_mdp.turn_to_front(env).item() * env.step_dt
+    assert paid == pytest.approx(1.0)
+
+
 def test_standing_pays_only_after_the_tumble_and_only_on_the_feet(env, monkeypatch):
     monkeypatch.setattr(tumble_mdp, "joint_offset", lambda e, cfg: torch.zeros(1, 14))
     s, env.ground = tumble_mdp.tumble_state(env), True
@@ -226,6 +247,10 @@ def test_standing_pays_only_after_the_tumble_and_only_on_the_feet(env, monkeypat
     assert pay() == pytest.approx(1.0)
     env.head_down = True
     assert pay() == pytest.approx(0.2)
+    env.head_down, s.lean[:] = False, 1.0  # over the shoulder
+    assert pay() < 0.45
+    s.best[:], env.command.delay[:] = 0.0, 1.0  # not asked to turn yet
+    assert pay() == pytest.approx(1.0)
 
 
 def _land(env, flight, z=0.115, cos=1.0):

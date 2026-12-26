@@ -87,7 +87,8 @@ def prepare(cfg, skill: str, args: argparse.Namespace, video_dir: str) -> None:
         cfg.curriculum.ground_state_mix = None
         cfg.events.lean = None
         cfg.events.set_ground_state.params.update(
-            face_down_prob=0.4, face_up_prob=0.4, sitting_prob=0.2, standing_prob=0.0
+            face_down_prob=0.4, face_up_prob=0.4, sitting_prob=0.2, standing_prob=0.0,
+            face_up_roll_max=math.radians(90.0),
         )
         # The plain "get up and stand" case: head and trunk commands at zero.
         cfg.commands.head_pose.zero_command_prob = cfg.commands.body_pose.zero_command_prob = 1.0
@@ -99,6 +100,7 @@ def prepare(cfg, skill: str, args: argparse.Namespace, video_dir: str) -> None:
     elif skill in ("backtumble", "fronttumble"):
         cfg.curriculum.midway_starts = None
         cfg.events.start_tumble.params["midway_prob"] = 0.0
+        cfg.commands.base_velocity.delay_range_s = (HOP_AT_S, HOP_AT_S)
     if args.video:
         # Camera decides the view at every step; this only makes the visualizer exist from the start.
         cfg.sim.visualizer_cfgs = VisualizerCfg(eye=(0.5, -0.5, 0.25), lookat=(0.0, 0.0, CAMERA_HEIGHT), focal_length=24.0)
@@ -235,7 +237,9 @@ def tumble_result(standing, state) -> dict:
     return {
         "median_turn_deg": median(turned, digits=0),
         "median_turn_in_air_deg": median(torch.rad2deg(state.air), digits=0),
+        "median_sideways_tilt_deg": median(torch.rad2deg(torch.asin(state.lean.clamp(max=1.0))), digits=0),
         "full_turn_pct": pct(full),
+        "turned_again_pct": pct(turned > 540.0),
         "landed_pct": pct(full & standing),
     }
 

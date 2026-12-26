@@ -90,3 +90,22 @@ def lean_some_robots(env, env_ids, prob: float, max_pitch: float) -> None:
     joints = data.default_joint_pos.torch[ids]
     robot.write_joint_position_to_sim_index(position=joints, env_ids=ids)
     robot.write_joint_velocity_to_sim_index(velocity=torch.zeros_like(joints), env_ids=ids)
+
+
+def reset_turn_to_front(env, env_ids) -> None:
+    """Forget the last episode's best. NaN: the first step of the episode sets it without pay."""
+    if not hasattr(env, "_microduck_front_best"):
+        env._microduck_front_best = torch.full((env.num_envs,), float("nan"), device=env.device)
+    env._microduck_front_best[slice(None) if env_ids is None else env_ids] = float("nan")
+
+
+def turn_to_front(env) -> torch.Tensor:
+    """New progress of turning from the back over the side to the front. Sums to 1 for half a turn.
+
+    From the front the robot always got up, from the back and the side never: lying there pays the
+    same in every direction, so nothing led it over. Rolling and tipping over the head both count.
+    """
+    front = torch.nan_to_num(robot_data(env).projected_gravity_b.torch[:, 0], nan=-1.0).clamp(-1.0, 0.8)
+    best = torch.where(env._microduck_front_best.isnan(), front, env._microduck_front_best)
+    env._microduck_front_best = torch.maximum(best, front)
+    return (env._microduck_front_best - best) / (1.8 * env.step_dt)

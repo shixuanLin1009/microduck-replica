@@ -6,6 +6,10 @@ and stands up again. Turning counts with or without ground contact, and turning 
 
 The idea is Pollen Robotics' roulade (microduck_rl): pay only new rotation, open the standing
 rewards by the rotation reached, and start half of the episodes in the middle of the turn.
+
+The first version had no command and turned again and again, over the shoulder: the policy cannot
+tell "not turned yet" from "turned and standing". Now a short command pulse, as for the hop, starts
+one turn; without it the robot stands. The turn has to stay in its plane.
 """
 
 from __future__ import annotations
@@ -16,9 +20,11 @@ from dataclasses import dataclass
 import torch
 
 from isaaclab.managers import SceneEntityCfg
+from isaaclab.utils.configclass import configclass
 from isaaclab.utils.math import quat_apply, quat_from_euler_xyz
 
 from .common_mdp import joint_offset, robot_data, smoothstep, touches_ground, trunk_cos_tilt, trunk_height
+from .hop_mdp import HopCommand, HopCommandCfg
 
 TURN = 2.0 * math.pi
 STAND_GATE = (math.radians(260.0), math.radians(330.0))
@@ -38,6 +44,8 @@ class TumbleState:
     """The same for the current step only."""
     started_at: torch.Tensor
     """Rotation the episode started with: 0 from standing, more in the middle of a turn."""
+    lean: torch.Tensor
+    """Largest sideways tilt during the turn, as the sine of the angle."""
     direction: float = 1.0
     """1 backwards, -1 forwards."""
     updated_step: int = -1
@@ -45,13 +53,36 @@ class TumbleState:
 
 def tumble_state(env) -> TumbleState:
     if not hasattr(env, "_microduck_tumble"):
-        env._microduck_tumble = TumbleState(*(torch.zeros(env.num_envs, device=env.device) for _ in range(6)))
+        env._microduck_tumble = TumbleState(*(torch.zeros(env.num_envs, device=env.device) for _ in range(7)))
     return env._microduck_tumble
 
 
 ##
-# Event
+# Command and event
 ##
+
+
+class TumbleCommand(HopCommand):
+    """One pulse per episode. Robots that start in the middle of a turn get none: theirs is over."""
+
+    def _start_cycle(self, env_ids) -> None:
+        super()._start_cycle(env_ids)
+        midway = tumble_state(self._env).started_at[env_ids] > 0.0
+        self.delay[env_ids] = torch.where(midway, 1.0e6, self.delay[env_ids])
+
+
+@configclass
+class TumbleCommandCfg(HopCommandCfg):
+    class_type: type[TumbleCommand] = TumbleCommand
+    delay_range_s: tuple[float, float] = (0.3, 1.5)
+    hop_s: float = 0.5
+    recover_s: float = 1.0e6
+
+
+def _triggered(env) -> torch.Tensor:
+    """Whether this episode's turn has been asked for."""
+    command = env.command_manager.get_term("base_velocity")
+    return (command.time >= command.delay) | (tumble_state(env).started_at > 0.0)
 
 
 def reset_tumble(
@@ -74,7 +105,7 @@ def reset_tumble(
     ids = torch.arange(env.num_envs, device=env.device)
     if env_ids is not None:
         ids = ids[env_ids]
-    for buf in (s.turned, s.best, s.paid, s.air, s.air_gain, s.started_at):
+    for buf in (s.turned, s.best, s.paid, s.air, s.air_gain, s.started_at, s.lean):
         buf[ids] = 0.0
     ids = ids[torch.rand(len(ids), device=env.device) < midway_prob]
     if len(ids) == 0:
@@ -131,8 +162,12 @@ def _update(env) -> TumbleState:
         return s
     s.updated_step = step
     rate = -s.direction * torch.nan_to_num(robot_data(env).root_link_ang_vel_b.torch[:, 1], nan=0.0)
-    in_plane = smoothstep((0.866 - _lateral_axis_z(env).abs()) / (0.866 - 0.5))
-    s.turned = s.turned + rate * in_plane * env.step_dt
+    lean, triggered = _lateral_axis_z(env).abs(), _triggered(env)
+    turning = triggered & (s.best < STAND_GATE[1])
+    s.lean = torch.where(turning, torch.maximum(s.lean, lean), s.lean)
+    # Full credit below 20 degrees of sideways tilt, none from 45 degrees on.
+    in_plane = smoothstep((0.707 - lean) / (0.707 - 0.342))
+    s.turned = s.turned + rate * in_plane * triggered.float() * env.step_dt
     best = torch.maximum(s.best, s.turned)
     flying = ~touches_ground(env, "robot_ground_contact")
     s.air_gain = (best.clamp(max=TURN) - s.best.clamp(max=TURN)) * flying.float()
@@ -143,6 +178,13 @@ def _update(env) -> TumbleState:
 
 def _gate(s: TumbleState, gate: tuple[float, float]) -> torch.Tensor:
     return smoothstep((s.best - gate[0]) / (gate[1] - gate[0]))
+
+
+def _stand_gate(env) -> torch.Tensor:
+    """When to stand: before the command, and after the turn. A turn over the shoulder opens it by 40 %."""
+    s = _update(env)
+    straight = 0.4 + 0.6 * torch.exp(-((s.lean / 0.5) ** 2))
+    return torch.where(_triggered(env), _gate(s, STAND_GATE) * straight, torch.ones_like(s.lean))
 
 
 def tumble_progress(env, max_rate: float = 25.0) -> torch.Tensor:
@@ -160,20 +202,19 @@ def tumble_air_progress(env) -> torch.Tensor:
 
 
 def tumble_upright(env) -> torch.Tensor:
-    """After the turn, the trunk's uprightness. It has a slope from every orientation."""
-    return _gate(_update(env), STAND_GATE) * trunk_cos_tilt(env).clamp(min=0.0)
+    """Before and after the turn, the trunk's uprightness. It has a slope from every orientation."""
+    return _stand_gate(env) * trunk_cos_tilt(env).clamp(min=0.0)
 
 
 def tumble_height(env, stand_z: float, std: float = 0.04) -> torch.Tensor:
-    return _gate(_update(env), STAND_GATE) * torch.exp(-(((trunk_height(env) - stand_z) / std) ** 2))
+    return _stand_gate(env) * torch.exp(-(((trunk_height(env) - stand_z) / std) ** 2))
 
 
 def tumble_stand(
     env, asset_cfg: SceneEntityCfg, stand_z: float, off_feet_share: float = 0.2, height_std: float = 0.02,
     pose_std: float = 0.25,
 ) -> torch.Tensor:
-    """After the turn, stand straight in the default pose with only the feet on the ground, to the end."""
-    s = _update(env)
+    """Before and after the turn, stand straight in the default pose with only the feet on the ground, to the end."""
     tilt = torch.acos(trunk_cos_tilt(env).clamp(-1.0, 1.0))
     straight = 0.5 * torch.exp(-((tilt / 0.5) ** 2)) + 0.5 * torch.exp(-((tilt / 0.15) ** 2))
     height = torch.exp(-(((trunk_height(env) - stand_z) / height_std) ** 2))
@@ -181,12 +222,12 @@ def tumble_stand(
     pose = torch.exp(-err.square().mean(dim=1) / pose_std**2)
     on_feet = touches_ground(env, "feet_ground_contact") & ~touches_ground(env, "nonfoot_ground_contact")
     share = off_feet_share + (1.0 - off_feet_share) * on_feet.float()
-    return _gate(s, STAND_GATE) * share * straight * (1.0 + height + pose) / 3.0
+    return _stand_gate(env) * share * straight * (1.0 + height + pose) / 3.0
 
 
 def tumble_shortfall(env, stand_z: float) -> torch.Tensor:
     """After the turn, the missing trunk height as a share of standing: lying in a heap must cost."""
-    return _gate(_update(env), STAND_GATE) * ((stand_z - trunk_height(env)) / stand_z).clamp(0.0, 1.0)
+    return _stand_gate(env) * ((stand_z - trunk_height(env)) / stand_z).clamp(0.0, 1.0)
 
 
 def tumble_rise(env, stand_z: float) -> torch.Tensor:

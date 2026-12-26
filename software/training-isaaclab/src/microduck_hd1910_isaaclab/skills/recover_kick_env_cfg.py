@@ -3,6 +3,7 @@
 import math
 
 from isaaclab.managers import EventTermCfg as EventTerm
+from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.utils.configclass import configclass
 
 from . import recover_mdp
@@ -31,6 +32,12 @@ class StandUpEventsCfg(standup.EventsCfg):
     lean = EventTerm(
         func=recover_mdp.lean_some_robots, mode="reset", params={"prob": 0.3, "max_pitch": math.radians(80.0)}
     )
+    turn_to_front = EventTerm(func=recover_mdp.reset_turn_to_front, mode="reset")
+
+
+@configclass
+class StandUpRewardsCfg(standup.RewardsCfg):
+    turn_to_front = RewTerm(func=recover_mdp.turn_to_front, weight=8.0)
 
 
 SHARE_OFF_FEET = 0.2
@@ -41,6 +48,7 @@ SHARE_OFF_FEET = 0.2
 class StandUpEnvCfg(standup.MicroDuckStandUpFlatEnvCfg):
     scene: StandUpSceneCfg = StandUpSceneCfg(num_envs=4096, env_spacing=2.0)
     events: StandUpEventsCfg = StandUpEventsCfg()
+    rewards: StandUpRewardsCfg = StandUpRewardsCfg()
 
     def __post_init__(self):
         super().__post_init__()
@@ -57,6 +65,13 @@ class StandUpEnvCfg(standup.MicroDuckStandUpFlatEnvCfg):
             term.func = func
             term.params["share"] = SHARE_OFF_FEET
         self.rewards.upright_linear.weight = 3.0
+        # The robots on their back start rolled by up to 150 degrees, many of them nearly on their
+        # front, from the first iteration on. The original brings them in later and rolls them less.
+        self.curriculum.ground_state_mix = None
+        self.events.set_ground_state.params.update(
+            face_down_prob=0.2, face_up_prob=0.45, sitting_prob=0.2, standing_prob=0.15,
+            face_up_roll_max=math.radians(150.0),
+        )
         set_solver(self, **CONTACT_SOLVER)
 
 

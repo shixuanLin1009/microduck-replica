@@ -40,6 +40,19 @@ class TumbleSceneCfg(KickSceneCfg):
 
 
 @configclass
+class TumbleCommandsCfg:
+    base_velocity = tumble_mdp.TumbleCommandCfg(
+        asset_name="robot",
+        resampling_time_range=(1.0e9, 1.0e9),  # the command runs its own clock
+        heading_command=False,
+        debug_vis=False,
+        ranges=tumble_mdp.TumbleCommandCfg.Ranges(
+            lin_vel_x=(0.0, 0.0), lin_vel_y=(0.0, 0.0), ang_vel_z=(0.0, 0.0), heading=None
+        ),
+    )
+
+
+@configclass
 class TumbleObservationsCfg(kick.ObservationsCfg):
     @configclass
     class CriticCfg(kick.ObservationsCfg.CriticCfg):
@@ -80,7 +93,7 @@ class TumbleRewardsCfg:
     height = RewTerm(func=tumble_mdp.tumble_height, weight=1.5, params={"stand_z": STAND_Z})
     rise = RewTerm(func=tumble_mdp.tumble_rise, weight=1.0, params={"stand_z": STAND_Z})
     shortfall = RewTerm(func=tumble_mdp.tumble_shortfall, weight=-1.5, params={"stand_z": STAND_Z})
-    out_of_plane = RewTerm(func=tumble_mdp.out_of_plane, weight=-0.5)
+    out_of_plane = RewTerm(func=tumble_mdp.out_of_plane, weight=-4.0)
 
     body_ang_vel = RewTerm(func=mdp.body_ang_vel_xy_l2_raw, weight=-0.002, params={"asset_cfg": TRUNK_CFG})
     dof_pos_limits = RewTerm(func=mdp.joint_pos_limits, weight=-1.0)
@@ -108,19 +121,20 @@ class TumbleCurriculumCfg(kick.CurriculumCfg):
         params={
             "event_name": "start_tumble",
             "param_stages": [
-                {"step": iterations(i), "params": {"midway_prob": p}} for i, p in ((0, 0.5), (2500, 0.3), (4500, 0.15))
+                {"step": iterations(i), "params": {"midway_prob": p}} for i, p in ((0, 0.5), (1500, 0.3), (2500, 0.15))
             ],
         },
     )
-    action_rate_weight = _weights("action_rate_l2", (0, -0.05), (3000, -0.1), (4500, -0.2))
-    torque_rate_weight = _weights("joint_torque_rate_l2", (0, 0.0), (3500, -5e-4), (4500, -1e-3))
-    gentle_landing_weight = _weights("gentle_landing", (0, 0.002), (3500, 0.004), (4500, 0.008))
+    action_rate_weight = _weights("action_rate_l2", (0, -0.05), (2000, -0.1), (3000, -0.2))
+    torque_rate_weight = _weights("joint_torque_rate_l2", (0, 0.0), (2500, -5e-4), (3000, -1e-3))
+    gentle_landing_weight = _weights("gentle_landing", (0, 0.002), (2500, 0.004), (3000, 0.008))
 
 
 @configclass
 class BackTumbleEnvCfg(KickRightEnvCfg):
     scene: TumbleSceneCfg = TumbleSceneCfg(num_envs=4096, env_spacing=2.0)
     observations: TumbleObservationsCfg = TumbleObservationsCfg()
+    commands: TumbleCommandsCfg = TumbleCommandsCfg()
     rewards: TumbleRewardsCfg = TumbleRewardsCfg()
     terminations: TumbleTerminationsCfg = TumbleTerminationsCfg()
     events: TumbleEventsCfg = TumbleEventsCfg()
@@ -128,7 +142,7 @@ class BackTumbleEnvCfg(KickRightEnvCfg):
 
     def __post_init__(self):
         super().__post_init__()
-        self.episode_length_s = 5.0
+        self.episode_length_s = 6.0
         for sensor in ("feet_ground_contact", "nonfoot_ground_contact", "robot_ground_contact"):
             getattr(self.scene, sensor).update_period = self.sim.dt
         set_solver(self, nconmax=50, njmax=200)  # a tucked robot on its back has many contacts
@@ -144,7 +158,7 @@ class FrontTumbleEnvCfg(BackTumbleEnvCfg):
 @configclass
 class BackTumblePPORunnerCfg(SkillPPORunnerCfg):
     experiment_name = "microduck_hd1910ft_back_tumble"
-    max_iterations = 6000
+    max_iterations = 4000
 
     def __post_init__(self):
         self.algorithm.symmetry_cfg = MIRROR_LOSS_CFG

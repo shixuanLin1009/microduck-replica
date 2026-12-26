@@ -48,11 +48,11 @@ Isaac Lab BAM 驱动的 `error_gain=0.163`。
 | `Replica-KickRight-…` / `Replica-KickLeft-…` | 右脚、左脚踢球（左脚为右脚任务的镜像） | 3000 | Isaac Lab `exp/microduck` |
 | `Replica-Hop-…` | 收到指令后原地跳一次并站稳 | 5000 | 本仓库 `software/training` |
 | `Replica-Backflip-…` / `Replica-FrontFlip-…` | 踏板抛起后完成后空翻、前空翻并落地 | 6000 | microduck_rl `feat/backflip`，经 `software/training` |
-| `Replica-BackTumble-…` / `Replica-FrontTumble-…` | 从站姿靠自己的马达向后、向前翻一圈再站稳，中途可以用头或背撑地 | 6000 | 思路来自 microduck_rl 的 roulade |
+| `Replica-BackTumble-…` / `Replica-FrontTumble-…` | 从站姿靠自己的马达向后、向前翻一圈再站稳，中途可以用头或背撑地 | 4000 | 思路来自 microduck_rl 的 roulade |
 | `Replica-Dance-…` | 跟随一段 18 秒的舞蹈 | 7000 | `software/training` |
 
 `Backflip` / `FrontFlip` 由一块按预定轨迹运动的踏板把机器人抛起，代替人手；**不是**机器人自己
-从地面起跳，只留作参考。不用踏板的版本是 `BackTumble` / `FrontTumble`：每回合一半的机器人从翻到
+从地面起跳，只留作参考。不用踏板的版本是 `BackTumble` / `FrontTumble`：收到 0.5 s 的指令后翻一圈，没有指令时站着；一部分机器人从翻到
 一半的姿势开始，翻转不论着地或腾空都计分，腾空的部分另外加分。
 张嘴不需要训练，嘴的舵机不在 14 维动作里。
 
