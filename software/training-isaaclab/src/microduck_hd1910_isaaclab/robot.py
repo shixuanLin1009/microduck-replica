@@ -3,7 +3,7 @@
 from isaaclab.actuators import BamActuatorCfg, BamMotorCfg
 from isaaclab.utils import clone, replace
 
-from isaaclab_assets.robots.microduck import MICRODUCK_BACKLASH_CFG, MICRODUCK_CFG
+from isaaclab_assets.robots.microduck import MICRODUCK_ALLCOLLISIONS_CFG, MICRODUCK_BACKLASH_CFG, MICRODUCK_CFG
 
 from . import constants as c
 
@@ -71,3 +71,5 @@ MICRODUCK_HD1910_CFG = _with_hd1910(MICRODUCK_CFG)
 MICRODUCK_HD1910_BACKLASH_CFG = _with_hd1910(MICRODUCK_BACKLASH_CFG)
 MICRODUCK_HD1910_FT_CFG = _with_hd1910(MICRODUCK_CFG, HD1910_FT_MOTOR_CFG, c.FT_ARMATURE)
 MICRODUCK_HD1910_FT_BACKLASH_CFG = _with_hd1910(MICRODUCK_BACKLASH_CFG, HD1910_FT_MOTOR_CFG, c.FT_ARMATURE)
+# The skills need trunk, hip and head colliders; walking only uses the soles.
+MICRODUCK_HD1910_FT_ALLCOLLISIONS_CFG = _with_hd1910(MICRODUCK_ALLCOLLISIONS_CFG, HD1910_FT_MOTOR_CFG, c.FT_ARMATURE)

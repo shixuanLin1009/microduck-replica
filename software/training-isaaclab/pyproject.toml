@@ -17,3 +17,7 @@ microduck_hd1910 = "microduck_hd1910_isaaclab.tasks"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"microduck_hd1910_isaaclab.skills" = ["motion_data/*.csv"]
+"microduck_hd1910_isaaclab.skills.pollen" = ["LICENSE", "README.md"]

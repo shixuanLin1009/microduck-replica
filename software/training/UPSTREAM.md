@@ -33,6 +33,7 @@
 | 训练框架、原有任务、工具及文档 | [Pollen Robotics / microduck_rl](https://github.com/pollen-robotics/microduck_rl) | [Apache-2.0](LICENSE) |
 | Microduck 3D 模型与网格 | 同上 | 上游 README 的 CC BY-SA-NC 声明；本仓按 CC BY-NC-SA 4.0 保留署名、非商用与相同方式共享条件，见 [NOTICE](../../NOTICE.md#许可证名称说明) |
 | `1910_m6.json` 舵机动力学参数与配套配置参考 | [LuwuDynamics / xgoduck_rl](https://github.com/LuwuDynamics/xgoduck_rl) | [Apache-2.0 副本](src/mjlab_microduck/robot/hd1910/LICENSE) |
+| `feetech_hd1910_7_4V_m6.json` 舵机动力学参数 | 飞特 [ftservo/ftservo-bam](https://gitee.com/ftservo/ftservo-bam) 提交 `79eff6d`，原样保存 | Apache-2.0 |
 | BAM 执行器模型与辨识库（通过依赖安装） | [Rhoban / BAM](https://github.com/Rhoban/bam) | Apache-2.0；锁文件固定 `62bd8ce12154340be97e06f7f41a0ca8f116d967` |
 | HD1910 任务、状态初始化适配、相应测试与本目录新增文档 | 本复刻项目 | Apache-2.0 |
 

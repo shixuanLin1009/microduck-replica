@@ -37,6 +37,58 @@ Isaac Lab BAM 驱动的 `error_gain=0.163`。
 （膝盖平均弯约 ±0.78 rad，比官方 XL330 同样 6000 轮的 ±0.40 蹲得深），飞特版膝盖扭矩饱和时间
 较少（27% 对 37%）。以上都只是仿真结果。
 
+## 技能任务（爬起、踢球、跳跃、空翻、跳舞）
+
+全部使用飞特官方 m6 参数、820 g 整机质量，接口与行走相同（61 维观测、14 维动作、50 Hz），
+平地，物理引擎 MuJoCo Warp（Newton 后端）。
+
+| 任务 | 内容 | 轮数 | 来源 |
+|---|---|---|---|
+| `Replica-StandUp-Flat-MicroDuck-HD1910FT` | 趴、仰、坐姿爬起 | 6000 | Isaac Lab `exp/microduck` |
+| `Replica-KickRight-…` / `Replica-KickLeft-…` | 右脚、左脚踢球（左脚为右脚任务的镜像） | 3000 | Isaac Lab `exp/microduck` |
+| `Replica-Hop-…` | 收到指令后原地跳一次并站稳 | 5000 | 本仓库 `software/training` |
+| `Replica-Backflip-…` / `Replica-FrontFlip-…` | 踏板抛起后完成后空翻、前空翻并落地 | 6000 | microduck_rl `feat/backflip`，经 `software/training` |
+| `Replica-BackTumble-…` / `Replica-FrontTumble-…` | 从站姿靠自己的马达向后、向前翻一圈再站稳，中途可以用头或背撑地 | 4000 | 思路来自 microduck_rl 的 roulade |
+| `Replica-Dance-…` | 跟随一段 18 秒的舞蹈 | 7000 | `software/training` |
+
+`Backflip` / `FrontFlip` 由一块按预定轨迹运动的踏板把机器人抛起，代替人手；**不是**机器人自己
+从地面起跳，只留作参考。不用踏板的版本是 `BackTumble` / `FrontTumble`：收到 0.5 s 的指令后翻一圈，没有指令时站着；一部分机器人从翻到
+一半的姿势开始，翻转不论着地或腾空都计分，腾空的部分另外加分。
+张嘴不需要训练，嘴的舵机不在 14 维动作里。
+
+```bash
+# 依次训练、评分、导出 ONNX、录影；结果写到 logs/skills/<技能>.{json,onnx,mp4,log}
+bash scripts/train_skills.sh                      # 除踏板空翻外的全部技能
+bash scripts/train_skills.sh hop backflip:3000    # 指定技能，可指定轮数
+ENVS=64 bash scripts/train_skills.sh hop:5        # 冒烟测试
+
+# 单独评分（在 Isaac Lab 目录执行）
+uv run --no-sync python /path/to/scripts/skill_eval.py hop model_4999.pt --json hop.json
+```
+
+新增一个技能需要三处：`skills/` 里的环境配置、`tasks.py` 里的一行注册、`skill_tests.py` 里 `SKILLS`
+的一个条目（名称、时长、怎样算成功）。训练脚本、评分脚本和网页控制台都从这里读取，不用另外修改。
+
+脚本把本目录的 `src` 放在 `PYTHONPATH` 最前面，因此可以从 git worktree 直接训练，不影响
+已安装的版本。Isaac Lab 默认在 `~/IsaacLab-3.1`，可用 `ISAACLAB=` 修改。
+
+`src/microduck_hd1910_isaaclab/skills/pollen/` 是从 Isaac Lab `exp/microduck` 分支原样取来的
+爬起和踢球任务（BSD-3-Clause），说明见该目录的 README。
+
+验证状态（2026-12-26 12:15，**仅仿真**，RTX 5090，4096 环境训练，512 环境评分，未在实机上验证）：
+
+| 技能 | 结果 | 尚存问题 |
+|---|---|---|
+| 跳跃 | 100% 跳起并站稳，滞空 0.16 s，约 3.1 cm | 落地深蹲约 0.5 s |
+| 后空翻（踏板） | 99.6% 转满一圈并站稳 | 落地后头仰约 2 s |
+| 前空翻（踏板） | 99.0% 转满一圈并站稳 | 落地后头部持续上下摆动 |
+| 右脚 / 左脚踢球 | 100% 踢中，不摔倒，球速约 1.3 m/s | |
+| 后翻 / 前翻（不用踏板） | 100% 转满一圈并站稳，只翻一次，侧倾中位数 14° / 18° | 头顶撑地；站起后朝向偏约 50° |
+| 跳舞 | 98.4% 跟上舞步并站稳，左右倾 / 俯仰误差 6.8° / 1.2° | 左右倾最不准 |
+| 爬起 | 趴、仰、侧躺、坐姿都 100%，中位数 0.3–0.5 s | 坐姿会先往前趴下再站起 |
+
+空翻的踏板抛起速度高于上游（后空翻 2.6–3.0 m/s），落地较重，只用于仿真。
+
 ## 与官方 XL330 任务的差别
 
 | 项目 | 官方 | 本版本 |
