@@ -63,6 +63,8 @@ from skill_test import FINAL_STEP, ROBOTS, prepare_skill, run_skill, skill_of
 
 CAMERA_OFFSET = (0.46, -0.38, 0.24)
 CAMERA_TARGET_HEIGHT = 0.14
+# The scene moves down with a trunk above this height [m], so that a flip stays in the picture.
+RISES_AT = 0.18
 # Everything drawn in the 3D view is below one of these.
 SCENE_NODES = ("/model", "/Visuals", "/workbench")
 FALLEN_ANGLE = math.radians(70)
@@ -307,9 +309,9 @@ class Player:
         with the visitor who turns or zooms it.
         """
         if self.follows:
-            x, y, _ = self.robot.asset.data.root_link_pos_w.torch[0].tolist()
+            x, y, z = self.robot.asset.data.root_link_pos_w.torch[0].tolist()
             for node in self.scene:
-                node.position = (-x, -y, 0.0)
+                node.position = (-x, -y, min(0.0, RISES_AT - z))
 
     # Messages ---------------------------------------------------------------------------------
 

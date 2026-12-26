@@ -43,7 +43,7 @@ SKILLS = {
     "FrontFlip": ("flip", 5.0),
     "BackTumble": ("tumble", 6.0),
     "FrontTumble": ("tumble", 6.0),
-    "Dance": ("dance", 18.0),
+    "Dance": ("dance", 18.2),  # it is back at the stand only after 17.3 s
 }
 # What a skill has in its scene, as the page draws it: shape and size [m].
 THINGS = {

@@ -18,6 +18,7 @@ ENGINE_LABELS: dict[EngineId, str] = {"isaaclab": "Isaac Lab", "mjlab": "mjlab"}
 ARENA = Path(__file__).with_name("isaac") / "arena.py"
 
 MJLAB_SCORE = Path(__file__).with_name("mjlab_env") / "score.py"
+MJLAB_PLAY = Path(__file__).with_name("mjlab_env") / "play.py"
 
 DUMP_CONFIG: dict[EngineId, Path] = {
     "isaaclab": Path(__file__).with_name("isaac") / "dump_config.py",
@@ -173,7 +174,10 @@ def build_play_command(
         if follow:
             raise SettingsError("只有 Isaac Lab 可以自動換成最新的檢查點")
         args = [task, "--checkpoint-file", str(checkpoint), "--num-envs", "1", "--viewer", "viser"]
-        return [*config.engines.mjlab.play_command, *args]
+        if task.split("-")[1:2] == ["Velocity"]:
+            return [*config.engines.mjlab.play_command, *args]
+        # mjlab's own program cannot show the other skills.
+        return [*_mjlab_python(config), str(MJLAB_PLAY), *args]
     source = ["--follow", str(checkpoint.parent)] if follow else ["--checkpoint", str(checkpoint)]
     files = [
         "--control",
