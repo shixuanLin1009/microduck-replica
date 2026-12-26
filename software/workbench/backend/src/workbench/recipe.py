@@ -17,8 +17,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, JsonValue
 
 from .config import Config
-from .engines import EngineId, SettingsError, build_dump_command, engine_config, engine_problem
+from .engines import EngineId, SettingsError, build_dump_command, engine_problem
 from .launcher import ANSI, job_environment
+from .origins import Setup
 from .runs import RunLibrary, read_yaml, recorded_task
 from .snapshots import SnapshotStore, read_texts
 from .sources import (
@@ -28,8 +29,8 @@ from .sources import (
     CodeRef,
     SettingRef,
     TaskCode,
-    live_files,
 )
+from .tasks import TaskCatalog
 
 log = logging.getLogger(__name__)
 
@@ -289,8 +290,11 @@ def _reader(files: list[CodeFile], texts: dict[str, str]) -> Callable[[str], str
 
 
 class Recipes:
-    def __init__(self, config: Config, runs: RunLibrary, snapshots: SnapshotStore):
+    def __init__(
+        self, config: Config, runs: RunLibrary, snapshots: SnapshotStore, tasks: TaskCatalog
+    ):
         self._config = config
+        self._tasks = tasks
         self._runs = runs
         self._snapshots = snapshots
         self._root = config.server.state_dir / "current"
@@ -299,14 +303,9 @@ class Recipes:
 
     # Settings ---------------------------------------------------------------------------------
 
-    def _live(
-        self, engine: EngineId, run_id: str | None = None
-    ) -> tuple[list[CodeFile], dict[str, str]]:
-        """The code on disk now, in the checkout that a run was trained from."""
-        if run_id:
-            files = self._snapshots.origin(run_id).files()
-        else:
-            files = live_files(engine_config(self._config, engine))
+    def _live(self, engine: EngineId, task: str) -> tuple[list[CodeFile], dict[str, str]]:
+        """The code on disk now that a new training of the task would use."""
+        files = self._tasks.origin(engine, task).files()
         return files, read_texts(files)
 
     def _current_params(self, engine: EngineId, task: str, texts: dict[str, str]) -> Path:
@@ -315,7 +314,8 @@ class Recipes:
         for name in sorted(texts):
             digest.update(f"{name}\0{texts[name]}\0".encode())
         stamp = digest.hexdigest()
-        command = build_dump_command(self._config, engine, task, self._root / engine / task)
+        setup = self._tasks.setup(engine, task)
+        command = build_dump_command(setup.config, engine, task, self._root / engine / task)
         folder = self._root / engine / task
         with self._lock:
             try:
@@ -323,16 +323,16 @@ class Recipes:
                     return folder
             except OSError:
                 pass
-            if problem := engine_problem(self._config, engine):
+            if problem := engine_problem(setup.config, engine):
                 raise SettingsError(problem)
             shutil.rmtree(folder, ignore_errors=True)
             folder.mkdir(parents=True)
             try:
                 result = subprocess.run(
                     command,
-                    cwd=engine_config(self._config, engine).root,
+                    cwd=setup.root,
                     # Reading settings needs no GPU, which may be busy training.
-                    env=job_environment() | {"CUDA_VISIBLE_DEVICES": ""},
+                    env=job_environment() | setup.environment() | {"CUDA_VISIBLE_DEVICES": ""},
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
@@ -360,7 +360,7 @@ class Recipes:
     # Recipes ----------------------------------------------------------------------------------
 
     def current(self, engine: EngineId, task: str) -> Recipe:
-        files, texts = self._live(engine)
+        files, texts = self._live(engine, task)
         folder = self._current_params(engine, task, texts)
         index = self._index(self._key(texts), files, texts)
         return self._build(engine, task, folder, index)
@@ -386,7 +386,7 @@ class Recipes:
     # For the page that lists the simulated world: its settings, the code that sets them, and a way
     # to read a file that the settings name.
     def code_now(self, engine: EngineId, task: str) -> SettingsCode:
-        files, texts = self._live(engine)
+        files, texts = self._live(engine, task)
         env = read_yaml(self._current_params(engine, task, texts) / "env.yaml")
         code = self._index(self._key(texts), files, texts).task(task)
         return env, code, _reader(files, texts)
@@ -399,21 +399,21 @@ class Recipes:
     def _code(self, run_id: str) -> tuple[bool, list[CodeFile], dict[str, str], CodeIndex]:
         """The code of a run, and whether it is the code that trained it."""
         saved = self._snapshots.files(run_id)
-        files, texts = saved or self._live(run_id.split("~")[0], run_id)
+        if saved:
+            files, texts = saved
+        else:  # what is on disk now, in the checkout that the run was trained from
+            files = self._snapshots.origin(run_id).files()
+            texts = read_texts(files)
         return saved is not None, files, texts, self._index(self._key(texts), files, texts)
 
-    def setup(self, run_id: str, task: str) -> tuple[Config, tuple[Path, ...]]:
-        """What it takes to run a policy with the code that it was trained with: the settings for
-        that checkout, and folders to put on PYTHONPATH. Also allows the run's own task, which may
-        not be one that can be trained from here."""
+    def setup(self, run_id: str, task: str) -> Setup:
+        """What it takes to run a policy with the code that it was trained with. The run's own task
+        may not be one that can be trained now."""
         engine: EngineId = run_id.split("~")[0]
-        origin = self._snapshots.origin(run_id)
-        engine_settings = origin.config
-        if task not in engine_settings.tasks and task == self._own_task(run_id):
-            allowed = [*engine_settings.tasks, task]
-            engine_settings = engine_settings.model_copy(update={"tasks": allowed})
-        engines = self._config.engines.model_copy(update={engine: engine_settings})
-        return self._config.model_copy(update={"engines": engines}), origin.first
+        known = any(item.name == task for item in self._tasks.tasks(engine))
+        if not known and task != self._own_task(run_id):
+            raise SettingsError(f"這筆訓練不是這個任務：{task}")
+        return Setup.of(self._config, engine, self._snapshots.origin(run_id))
 
     def _own_task(self, run_id: str) -> str | None:
         recorded = recorded_task(self._runs.path(run_id))
@@ -549,7 +549,7 @@ class Recipes:
             task = task or self._guess(before, self._code(before)[3])[0]
             if task is None:
                 raise SettingsError("不知道這筆訓練的任務，所以不能和目前的程式碼比較")
-            new = self._live(engine)
+            new = self._live(engine, task)
             second = self._current_params(engine, task, new[1])
         else:
             new = self._snapshots.files(after)

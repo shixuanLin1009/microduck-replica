@@ -64,8 +64,8 @@ export function ScoreList(props: {
       {score?.result?.skill && (
         <Text size="xs" c="dimmed">
           {formatTime(score.created_at)} 評估，{score.result.robots_per_test} 隻機器人各做一次，
-          {score.result.seconds} 秒，在訓練用的環境裡，但不會推它。高度、速度和時間是中位數。
-          {score.result.skill.things.includes('plate') && '機器人是由一塊會彈起的平台拋上去的，不是自己跳起來。'}
+          {score.result.seconds} 秒，在訓練用的環境裡，但不會推它。百分比是機器人的比例，其他數字是中位數。
+          {score.result.skill.note}
           這是模擬，不代表真機。
         </Text>
       )}
@@ -91,7 +91,7 @@ function SkillResults(props: {
     <>
       <Tile label="成功的比例" value={formatPercent(skill.success_rate)} />
       <SimpleGrid cols={2} spacing="xs">
-        {skillMetrics(skill.metrics).map(({ title, value }) => (
+        {skillMetrics(skill).map(({ title, value }) => (
           <Tile key={title} label={title} value={value} />
         ))}
       </SimpleGrid>
@@ -106,7 +106,7 @@ function SkillResults(props: {
             onClick={() => onTest(name)}
           >
             <IconPlayerPlayFilled size={12} />
-            <span>{testTitle(name)}</span>
+            <span>{testTitle(name, skill.starts)}</span>
           </button>
         ))}
       </div>

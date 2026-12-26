@@ -30,7 +30,8 @@ class EngineConfig(_Section):
     root: Path
     command: list[str]
     play_command: list[str]
-    tasks: list[str]
+    # Which of the tasks that the code registers are offered: a regular expression for the name.
+    task_filter: str = "HD1910"
     # The Python package that holds your own tasks. Its whole project folder is saved with each run.
     project: str
     # Packages of the engine that the tasks build on; only these parts are saved.
@@ -47,11 +48,6 @@ class IsaacLabConfig(EngineConfig):
     command: list[str] = ["uv", "run", "--no-sync", "isaaclab", "train"]
     # Runs the workbench's own play and test program inside Isaac Lab's environment.
     play_command: list[str] = ["uv", "run", "--no-sync", "python"]
-    tasks: list[str] = [
-        "Replica-Velocity-Flat-MicroDuck-HD1910FT",
-        "Replica-Velocity-Flat-MicroDuck-HD1910",
-        "Replica-Velocity-Rough-MicroDuck-HD1910",
-    ]
     project: str = "microduck_hd1910_isaaclab"
     libraries: list[str] = [
         "isaaclab_tasks.contrib.microduck",
@@ -64,10 +60,6 @@ class MjlabConfig(EngineConfig):
     root: Path = Path("software/training")
     command: list[str] = ["uv", "run", "--frozen", "--no-sync", "train"]
     play_command: list[str] = ["uv", "run", "--frozen", "--no-sync", "play"]
-    tasks: list[str] = [
-        "Mjlab-Velocity-Flat-MicroDuck-HD1910",
-        "Mjlab-Velocity-Rough-MicroDuck-HD1910",
-    ]
     project: str = "mjlab_microduck"
     libraries: list[str] = ["mjlab.tasks.velocity", "mjlab.envs.mdp", "mjlab.sim"]
 
@@ -118,5 +110,8 @@ class Config(_Section):
 def load_config(path: Path | None = None) -> Config:
     path = path or WORKBENCH_DIR / "workbench.toml"
     data = tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-    data.pop("projects", None)  # older files listed other services here; the menu does that now
+    # Older files listed other services and the tasks here. The menu and the code tell them now.
+    data.pop("projects", None)
+    for engine in data.get("engines", {}).values():
+        engine.pop("tasks", None)
     return Config.model_validate(data).resolved()

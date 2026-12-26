@@ -16,6 +16,7 @@ import {
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { notifications } from '@mantine/notifications';
+import { useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 
 import {
@@ -24,12 +25,14 @@ import {
   type Schemas,
   type TrainSettings,
   useCreateJob,
+  useCurrentRecipe,
   useEngines,
   useJob,
   useRewardDefaults,
   useRun,
 } from '../api/client';
 import { Loaded, Section } from '../components/common';
+import { taskLabel } from '../lib/runs';
 import { formatTime } from '../lib/time';
 
 type Engine = Schemas['EngineInfo'];
@@ -66,7 +69,7 @@ function startValues(engines: Engine[], from?: TrainSettings, checkpoint?: Schem
     engines.find((e) => !e.problem) ??
     engines[0]!;
   const wanted = from?.task ?? checkpoint?.summary.task ?? '';
-  const task = engine.tasks.includes(wanted) ? wanted : (engine.tasks[0] ?? '');
+  const task = engine.tasks.some((t) => t.name === wanted) ? wanted : (engine.tasks[0]?.name ?? '');
   return {
     engine: engine.id,
     task,
@@ -84,6 +87,8 @@ function startValues(engines: Engine[], from?: TrainSettings, checkpoint?: Schem
     reward_weights: from?.reward_weights ?? {},
   };
 }
+
+const options = (tasks: Engine['tasks']) => tasks.map((t) => ({ value: t.name, label: taskLabel(t) }));
 
 const required = (value: Field) => (toNumber(value) === null ? '請填數字' : null);
 
@@ -109,6 +114,7 @@ export function NewJobPage() {
           <JobForm
             key={search.toString()}
             engines={all}
+            startsNew={!job.data && runId === null}
             initial={startValues(all, job.data?.settings, run.data)}
             checkpoint={
               runId !== null
@@ -125,9 +131,10 @@ export function NewJobPage() {
 function JobForm(props: {
   engines: Engine[];
   initial: FormValues;
+  startsNew: boolean;
   checkpoint: Schemas['CheckpointRef'] | null;
 }) {
-  const { engines, initial, checkpoint } = props;
+  const { engines, initial, startsNew, checkpoint } = props;
   const navigate = useNavigate();
   const create = useCreateJob();
   const form = useForm<FormValues>({
@@ -143,6 +150,20 @@ function JobForm(props: {
   const values = form.values;
   const engine = engines.find((e) => e.id === values.engine)!;
   const isaac = values.engine === 'isaaclab';
+  const task = engine.tasks.find((t) => t.name === values.task);
+  const walks = task?.walks ?? true;
+  const recipe = useCurrentRecipe(values.engine, values.task || null);
+
+  // The task's own number of iterations, unless somebody entered another one.
+  const planned = recipe.data?.agent.max_iterations;
+  const suggested = useRef(startsNew ? initial.max_iterations : null);
+  const { setFieldValue } = form;
+  useEffect(() => {
+    if (typeof planned === 'number' && values.max_iterations === suggested.current) {
+      suggested.current = planned;
+      setFieldValue('max_iterations', planned);
+    }
+  }, [planned, values.max_iterations, setFieldValue]);
 
   const chooseTask = (task: string) =>
     form.setValues({ task, num_envs: ENVIRONMENTS(task), reward_weights: {} });
@@ -158,8 +179,8 @@ function JobForm(props: {
         save_interval: Number(v.save_interval),
         learning_rate: toNumber(v.learning_rate),
         mass_kg: toNumber(v.mass_kg),
-        symmetry: isaac && v.symmetry,
-        backlash: isaac && v.backlash,
+        symmetry: isaac && walks && v.symmetry,
+        backlash: isaac && walks && v.backlash,
         checkpoint,
         reward_weights: Object.fromEntries(
           Object.entries(v.reward_weights).flatMap(([term, value]) => {
@@ -199,13 +220,18 @@ function JobForm(props: {
               onChange={(id) => {
                 const next = engines.find((e) => e.id === id)!;
                 form.setFieldValue('engine', next.id);
-                chooseTask(next.tasks[0] ?? '');
+                chooseTask(next.tasks[0]?.name ?? '');
               }}
             />
             {engine.problem && <Alert color="red">{engine.problem}</Alert>}
             <Select
               label="任務"
-              data={engine.tasks}
+              description={task?.checkout && `程式碼在 ${task.checkout}`}
+              data={[
+                { group: '走路', items: options(engine.tasks.filter((t) => t.walks)) },
+                { group: '其他技能', items: options(engine.tasks.filter((t) => !t.walks)) },
+              ].filter((group) => group.items.length > 0)}
+              searchable
               value={values.task}
               onChange={(task) => task && chooseTask(task)}
               allowDeselect={false}
@@ -232,6 +258,7 @@ function JobForm(props: {
             />
             <NumberInput
               label="訓練輪數"
+              description={typeof planned === 'number' && `這個任務的預設是 ${planned.toLocaleString()} 輪`}
               min={1}
               max={200000}
               step={1000}
@@ -245,14 +272,16 @@ function JobForm(props: {
           <Stack>
             {isaac && (
               <Switch
-                label="訓練時播放走路畫面"
+                label="訓練時播放畫面"
                 description="在另一個模擬裡播放最新的檢查點，會多用一些電腦資源"
                 {...form.getInputProps('watch', { type: 'checkbox' })}
               />
             )}
             <Switch
               label="訓練結束後自動評估"
-              description="測試有沒有照指令走，以及被推會不會跌倒，並錄下動作"
+              description={
+                walks ? '測試有沒有照指令走，以及被推會不會跌倒，並錄下動作' : '讓 256 隻機器人各做一次這個動作，算成功的比例，並錄下動作'
+              }
               {...form.getInputProps('score', { type: 'checkbox' })}
             />
           </Stack>
@@ -313,7 +342,7 @@ function JobForm(props: {
                     {...form.getInputProps('seed')}
                   />
                 </SimpleGrid>
-                {isaac && (
+                {isaac && walks && (
                   <>
                     <Switch
                       label="左右對稱訓練"
@@ -357,17 +386,22 @@ function RewardTable(props: {
 }) {
   const { edited, onChange } = props;
   const query = useRewardDefaults(props.engine, props.task);
+  const { data: recipe, isLoading: reading } = useCurrentRecipe(props.engine, props.task || null);
+  const inCode = recipe?.rewards.map(({ name, weight, stages }) => ({ name, weight, scheduled: stages.length > 0 }));
   return (
     <Loaded query={query}>
-      {({ terms, run_name, run_started_at }) =>
-        terms.length === 0 ? (
+      {({ terms: recorded, run_name, run_started_at }) => {
+        const terms = inCode ?? recorded;
+        return terms.length === 0 ? (
           <Text size="sm" c="dimmed">
-            還沒有這個任務的紀錄，所以不知道目前的權重。先試跑一次，這裡就會列出來。
+            {reading ? '正在讀取程式碼裡的權重。' : '讀不到這個任務目前的權重。'}
           </Text>
         ) : (
           <>
             <Text size="sm" c="dimmed" mb="xs">
-              參考值來自 {formatTime(run_started_at)} 的「{run_name}」。如果之後改過程式，實際預設值可能不同；只有你改動的項目會送出。
+              {inCode
+                ? '參考值是目前程式碼裡的權重。只有你改動的項目會送出。'
+                : `參考值來自 ${formatTime(run_started_at)} 的「${run_name}」。如果之後改過程式，實際預設值可能不同；只有你改動的項目會送出。`}
             </Text>
             <Table>
               <Table.Tbody>
@@ -404,8 +438,8 @@ function RewardTable(props: {
               </Table.Tbody>
             </Table>
           </>
-        )
-      }
+        );
+      }}
     </Loaded>
   );
 }

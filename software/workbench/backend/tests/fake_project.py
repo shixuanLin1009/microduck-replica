@@ -1,6 +1,6 @@
 """Writes a small task package the way Isaac Lab and mjlab tasks are written.
 
-python fake_project.py ENGINE_ROOT PROJECT_FOLDER
+python fake_project.py ISAACLAB_ROOT PROJECT_FOLDER MJLAB_ROOT
 """
 
 import sys
@@ -128,6 +128,22 @@ def action_rate_l2(env):
     return square(env)
 ''',
 }
+MJLAB = {
+    "src/mjlab_microduck/__init__.py": "",
+    "src/mjlab_microduck/tasks.py": """\
+register_mjlab_task(task_id="Mjlab-Velocity-Flat-MicroDuck-HD1910", env_cfg=None)
+register_mjlab_task(task_id="Mjlab-Velocity-Flat-MicroDuck", env_cfg=None)
+""",
+}
+
+
+def write_mjlab(root: Path) -> None:
+    for name, text in MJLAB.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8")
+    site = root / ".venv/lib/python3.12/site-packages"
+    site.mkdir(parents=True)
+    (site / "project.pth").write_text(f"{root / 'src'}\n")
 
 
 def write(root: Path, project: Path) -> None:
@@ -143,3 +159,4 @@ def write(root: Path, project: Path) -> None:
 
 if __name__ == "__main__":
     write(Path(sys.argv[1]), Path(sys.argv[2]))
+    write_mjlab(Path(sys.argv[3]))

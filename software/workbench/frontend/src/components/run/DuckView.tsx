@@ -331,7 +331,7 @@ function Timeline(props: Props & { motion: Motion; playback: Playback }) {
         className="run-test-select"
         allowDeselect={false}
         value={test}
-        data={tests.map((name) => ({ value: name, label: testTitle(name) }))}
+        data={tests.map((name) => ({ value: name, label: testTitle(name, props.recording?.score?.result?.skill?.starts) }))}
         onChange={(name) => name && onTest(name)}
         maxDropdownHeight={420}
       />

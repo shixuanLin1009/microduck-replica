@@ -25,6 +25,8 @@ DUMP_CONFIG: dict[EngineId, Path] = {
     "mjlab": Path(__file__).with_name("mjlab_env") / "dump_config.py",
 }
 
+# Tells ``in_engine/skill_test.py`` which package describes the skills.
+PACKAGE_ENV_VAR = "WORKBENCH_TASK_PACKAGE"
 # Read by the HD-1910 tasks of both engines.
 MASS_ENV_VAR = "MICRODUCK_HD1910_MASS_KG"
 
@@ -64,6 +66,15 @@ class TrainSettings(BaseModel):
     reward_weights: dict[RewardName, RewardWeight] = Field(default_factory=dict, max_length=64)
 
 
+def skill_name(task: str) -> str:
+    """Such as Hop for Replica-Hop-Flat-MicroDuck-HD1910FT."""
+    return (task.split("-") + [""])[1]
+
+
+def walks(task: str) -> bool:
+    return skill_name(task) == "Velocity"
+
+
 def engine_config(config: Config, engine: EngineId) -> EngineConfig:
     return getattr(config.engines, engine)
 
@@ -96,8 +107,9 @@ def run_name(settings: TrainSettings, job_id: int) -> str:
     return f"{slug}_wb{job_id}" if slug else f"wb{job_id}"
 
 
-def check_settings(config: Config, settings: TrainSettings) -> None:
-    check_task(config, settings.engine, settings.task)
+def check_settings(settings: TrainSettings) -> None:
+    if not walks(settings.task) and (settings.symmetry or settings.backlash):
+        raise SettingsError("左右對稱和齒隙選項只有走路的任務支援")
     if settings.engine == "mjlab":
         if settings.symmetry or settings.backlash:
             raise SettingsError("左右對稱和齒隙選項只有 Isaac Lab 支援")
@@ -111,7 +123,7 @@ def build_command(
     config: Config, settings: TrainSettings, name: str, checkpoint: Path | None
 ) -> tuple[list[str], dict[str, str]]:
     """Return the argument list and the extra environment variables."""
-    check_settings(config, settings)
+    check_settings(settings)
     env = {} if settings.mass_kg is None else {MASS_ENV_VAR: repr(settings.mass_kg)}
     build = _isaaclab_args if settings.engine == "isaaclab" else _mjlab_args
     return [
@@ -154,11 +166,6 @@ def _mjlab_args(s: TrainSettings, name: str, checkpoint: Path | None) -> list[st
     return args
 
 
-def check_task(config: Config, engine: EngineId, task: str) -> None:
-    if task not in engine_config(config, engine).tasks:
-        raise SettingsError(f"設定檔裡沒有這個任務：{task}")
-
-
 def _arena_command(config: Config, mode: str, task: str, run: Path) -> list[str]:
     command = [*config.engines.isaaclab.play_command, str(ARENA), mode, "--task", task]
     # The robot with gear play is another model, so it must be the one the policy was trained on.
@@ -169,12 +176,11 @@ def build_play_command(
     config: Config, engine: EngineId, task: str, checkpoint: Path, follow: bool, state_dir: Path
 ) -> list[str]:
     """Show one robot. ``follow`` moves on to each newer checkpoint of the same run."""
-    check_task(config, engine, task)
     if engine == "mjlab":
         if follow:
             raise SettingsError("只有 Isaac Lab 可以自動換成最新的檢查點")
         args = [task, "--checkpoint-file", str(checkpoint), "--num-envs", "1", "--viewer", "viser"]
-        if task.split("-")[1:2] == ["Velocity"]:
+        if walks(task):
             return [*config.engines.mjlab.play_command, *args]
         # mjlab's own program cannot show the other skills.
         return [*_mjlab_python(config), str(MJLAB_PLAY), *args]
@@ -206,7 +212,6 @@ def build_score_command(
     config: Config, engine: EngineId, task: str, checkpoint: Path, folder: Path
 ) -> list[str]:
     """Test a checkpoint. Writes ``result.json`` and the folder ``motions``."""
-    check_task(config, engine, task)
     if engine == "mjlab":
         command = [*_mjlab_python(config), str(MJLAB_SCORE), "--task", task]
     else:
@@ -221,7 +226,6 @@ def build_score_command(
 
 def build_dump_command(config: Config, engine: EngineId, task: str, output: Path) -> list[str]:
     """Write the settings that the task's code gives right now."""
-    check_task(config, engine, task)
     command = _mjlab_python(config) if engine == "mjlab" else config.engines.isaaclab.play_command
     return [*command, str(DUMP_CONFIG[engine]), "--task", task, "--output", str(output)]
 

@@ -22,8 +22,8 @@ from pathlib import Path, PurePosixPath
 
 import psutil
 
-from .config import EngineConfig
-from .engines import EngineId
+from .config import Config, EngineConfig
+from .engines import PACKAGE_ENV_VAR, EngineId
 from .sources import (
     CodeFile,
     CodeIndex,
@@ -55,6 +55,36 @@ class Origin:
 
     def files(self) -> list[CodeFile]:
         return live_files(self.config, self.first)
+
+
+@dataclass(frozen=True)
+class Setup:
+    """What it takes to run an engine with the code of one checkout."""
+
+    # With the engine's settings for that checkout.
+    config: Config
+    root: Path
+    first: tuple[Path, ...]
+    package: str
+
+    @staticmethod
+    def of(config: Config, engine: EngineId, origin: Origin) -> "Setup":
+        engines = config.engines.model_copy(update={engine: origin.config})
+        return Setup(
+            config.model_copy(update={"engines": engines}),
+            origin.config.root,
+            origin.first,
+            origin.config.project,
+        )
+
+    def environment(self, *first: Path) -> dict[str, str]:
+        """Extra variables. ``first`` comes before the checkout's own folders."""
+        folders = os.pathsep.join(map(str, (*first, *self.first)))
+        return {"PYTHONPATH": folders} if folders else {}
+
+    def test_environment(self, *first: Path) -> dict[str, str]:
+        """The same for the programs that play or test a policy."""
+        return {PACKAGE_ENV_VAR: self.package} | self.environment(*first)
 
 
 def git(folder: Path, *args: str) -> bytes:
@@ -110,7 +140,7 @@ def matching_origin(config: EngineConfig, task: str, env_text: str) -> Origin:
     """The checkout whose code has the task and most of the functions that the run names."""
     functions = set(re.findall(rf"\b({re.escape(config.project)}[\w.]*):(\w+)", env_text))
     best, most = Origin(config), -1
-    for origin in _checkouts(config):
+    for origin in checkouts(config):
         files = [f for f in project_files(origin.project, config.project) if f.module]
         texts = {file.module: _text(file.path) for file in files}
         if not registers(files, {file.name: texts[file.module] for file in files}, task):
@@ -124,7 +154,8 @@ def matching_origin(config: EngineConfig, task: str, env_text: str) -> Origin:
     return best
 
 
-def _checkouts(config: EngineConfig) -> Iterator[Origin]:
+def checkouts(config: EngineConfig) -> Iterator[Origin]:
+    """The configured checkout, and the others of the same repository."""
     here = Origin(config)
     if here.project is None:
         return

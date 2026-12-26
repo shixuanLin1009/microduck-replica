@@ -21,7 +21,7 @@ export const SIDES = [
   ['right', '從右邊推'],
 ] as const;
 
-/** What each recording of another skill shows. */
+/** What a recording of another skill shows. Ways to start have a title from the task package. */
 const SKILL_TESTS: Record<string, string> = {
   success: '成功的一隻',
   failure: '失敗的一隻',
@@ -31,36 +31,45 @@ const SKILL_TESTS: Record<string, string> = {
   sitting: '從坐著開始',
 };
 
-type Unit = 'share' | 'cm' | 's' | 'm' | 'm/s' | '°';
 /** The numbers of a skill, in the order of the page. Shares are of the robots, the rest medians. */
-const METRICS: [string, string, Unit][] = [
-  ['flew', '雙腳離地', 'share'],
-  ['full_turn', '轉滿一圈', 'share'],
-  ['turned_again', '又多轉了一圈', 'share'],
-  ['hit', '踢到球', 'share'],
-  ['landed', '落地後站穩', 'share'],
-  ['standing', '最後站著', 'share'],
-  ['standing_face_down', '從趴著站起來', 'share'],
-  ['standing_face_up', '從仰躺站起來', 'share'],
-  ['standing_on_side', '從側躺站起來', 'share'],
-  ['standing_sitting', '從坐著站起來', 'share'],
-  ['fell', '跌倒', 'share'],
-  ['height_cm', '離地高度', 'cm'],
-  ['flight_s', '離地時間', 's'],
+const METRICS: [string, string, string][] = [
+  ['flew', '雙腳離地', '%'],
+  ['full_turn', '轉滿一圈', '%'],
+  ['turned_again', '又多轉了一圈', '%'],
+  ['hit', '踢到球', '%'],
+  ['landed', '落地後站穩', '%'],
+  ['standing', '最後站著', '%'],
+  ['standing_face_down', '從趴著站起來', '%'],
+  ['standing_face_up', '從仰躺站起來', '%'],
+  ['standing_on_side', '從側躺站起來', '%'],
+  ['standing_sitting', '從坐著站起來', '%'],
+  ['fell', '跌倒', '%'],
+  ['height_cm', '離地高度', '公分'],
+  ['flight_s', '離地時間', '秒'],
   ['turn_deg', '轉動角度', '°'],
   ['air_turn_deg', '其中在空中轉的', '°'],
   ['ball_speed', '球速', 'm/s'],
-  ['ball_distance', '球滾的距離', 'm'],
-  ['stand_up_s', '站起來所需時間', 's'],
+  ['ball_distance', '球滾的距離', '公尺'],
+  ['stand_up_s', '站起來所需時間', '秒'],
 ];
 
-export function skillMetrics(metrics: Record<string, number>): { title: string; value: string }[] {
-  return METRICS.filter(([id]) => metrics[id] !== undefined).map(([id, title, unit]) => {
-    const value = metrics[id]!;
-    if (unit === 'share') return { title, value: formatPercent(value) };
-    if (unit === '°') return { title, value: `${value.toFixed(0)}°` };
-    return { title, value: `${value.toFixed(unit === 'cm' ? 1 : 2)} ${unit === 's' ? '秒' : unit === 'cm' ? '公分' : unit === 'm' ? '公尺' : unit}` };
-  });
+type Skill = Pick<NonNullable<ScoreResult['skill']>, 'metrics' | 'titles'>;
+
+/** The numbers to show. The task package names its own; the others and older results are named here. */
+export function skillMetrics({ metrics, titles }: Skill): { title: string; value: string }[] {
+  const named = Object.keys(metrics).filter((id) => titles[id]);
+  const rest = METRICS.filter(([id]) => id in metrics && !titles[id]);
+  return [
+    ...named.map((id) => ({ title: titles[id]![0]!, value: withUnit(metrics[id]!, titles[id]![1]!) })),
+    ...rest.map(([id, title, unit]) => ({ title, value: withUnit(metrics[id]!, unit) })),
+  ];
+}
+
+function withUnit(value: number | null, unit: string): string {
+  if (value === null) return '–';
+  if (unit === '%') return formatPercent(value);
+  if (unit === '°') return `${value.toFixed(Math.abs(value) < 20 ? 1 : 0)}°`;
+  return `${value.toFixed(Math.abs(value) < 2 ? 2 : 1)} ${unit}`;
 }
 
 /** Whether a task is about walking, so that the robot takes walking commands. */
@@ -68,10 +77,10 @@ export const isWalking = (task: string) => task.split('-')[1] === 'Velocity';
 
 export const pushName = (side: string, force: number) => `push_${side}_${force}`;
 
-export function testTitle(name: string): string {
+export function testTitle(name: string, starts: Record<string, string> = {}): string {
   const push = /^push_([a-z]+)_([\d.]+)$/.exec(name);
   const side = push && SIDES.find(([id]) => id === push[1])?.[1];
-  return side ? `${side} ${push[2]} N` : (WALKS[name] ?? SKILL_TESTS[name] ?? name);
+  return side ? `${side} ${push[2]} N` : (starts[name] ?? WALKS[name] ?? SKILL_TESTS[name] ?? name);
 }
 
 /** In the order of the list on the page. */

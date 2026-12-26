@@ -63,6 +63,8 @@ class RunSummary(BaseModel):
     name: str
     # None when the training did not record it, as in mjlab.
     task: str | None
+    # What the task package calls the skill, when it says so.
+    task_title: str | None = None
     world: World
     started_at: datetime | None
     updated_at: datetime

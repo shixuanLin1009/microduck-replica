@@ -106,7 +106,7 @@ function Status({ robot, send }: { robot: RobotStatus; send: Send }) {
         </Text>
         {robot.walks && <Text size="sm">實際：{speeds(robot.velocity)}</Text>}
         <Text size="xs" c="dimmed">
-          跌倒 {robot.falls} 次・播放速度 {robot.real_time_factor.toFixed(2)} 倍
+          {robot.falls !== null && `跌倒 ${robot.falls} 次・`}播放速度 {robot.real_time_factor.toFixed(2)} 倍
         </Text>
       </Stack>
       <Group gap="sm">

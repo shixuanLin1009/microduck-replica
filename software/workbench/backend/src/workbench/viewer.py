@@ -4,7 +4,6 @@ Isaac Lab runs use the workbench's own program (``isaac/arena.py``), which also 
 mjlab runs use mjlab's play program, which has its own controls in the picture.
 """
 
-import os
 import socket
 import threading
 import time
@@ -18,7 +17,6 @@ from .engines import (
     CheckpointRef,
     SettingsError,
     build_play_command,
-    engine_config,
     engine_problem,
     run_environment,
     viser_problem,
@@ -95,7 +93,8 @@ class RobotStatus(BaseModel):
     # Forward and left [m/s], turn [rad/s]; the velocity is smoothed over about half a second.
     command: tuple[float, float, float]
     velocity: tuple[float, float, float]
-    falls: int
+    # None for a skill that puts the robot on the ground anyway.
+    falls: int | None
     real_time_factor: float
 
 
@@ -213,7 +212,8 @@ class Viewer:
     def open(self, settings: ViewerSettings) -> ViewerView:
         checkpoint = self._runs.checkpoint(settings.checkpoint)
         engine = settings.checkpoint.run_id.split("~")[0]
-        config, first = self._recipes.setup(settings.checkpoint.run_id, settings.task)
+        setup = self._recipes.setup(settings.checkpoint.run_id, settings.task)
+        config = setup.config
         command = build_play_command(
             config, engine, settings.task, checkpoint, settings.follow, self._dir
         )
@@ -229,11 +229,11 @@ class Viewer:
             write_spec(
                 self._dir,
                 command,
-                engine_config(config, engine).root,
+                setup.root,
                 # Viser takes its port from this variable, whichever engine starts it.
                 {
                     "_VISER_PORT_OVERRIDE": str(port),
-                    "PYTHONPATH": os.pathsep.join(map(str, (LOCAL_ONLY, *first))),
+                    **setup.test_environment(LOCAL_ONLY),
                     **run_environment(checkpoint.parent),
                 },
             )

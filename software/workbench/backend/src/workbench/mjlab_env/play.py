@@ -12,6 +12,7 @@ from mjlab.tasks.registry import load_env_cfg
 from mjlab.tasks.velocity.mdp.velocity_command import UniformVelocityCommand
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "in_engine"))
+from known_skills import SKILLS
 from skill_test import FINAL_STEP, prepare_skill, skill_of
 
 SMALLEST_SLIDER = 0.1  # mjlab's limit; its sliders fail on a smaller velocity range
@@ -20,7 +21,7 @@ SMALLEST_SLIDER = 0.1  # mjlab's limit; its sliders fail on a smaller velocity r
 def load_skill_cfg(task: str, play: bool = False):
     # Not mjlab's play variant, which pushes the robot more often.
     cfg = load_env_cfg(task)
-    prepare_skill(cfg, skill_of(task)[0], repeat=True)
+    prepare_skill(cfg, skill_of(task, SKILLS), repeat=True)
     return cfg
 
 

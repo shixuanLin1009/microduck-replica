@@ -334,7 +334,7 @@ function useRecording(
   const engines = useEngines();
   const add = useAddScore();
   const [chosen, setTask] = useState<string | null>(null);
-  const tasks = engines.data?.find((e) => e.id === run.engine)?.tasks ?? [];
+  const tasks = engines.data?.find((e) => e.id === run.engine)?.tasks.map((t) => t.name) ?? [];
   // mjlab does not record the task of a run that was started in a terminal, but the code that
   // trained it tells, and so does a test.
   const known = run.task ?? (guessed ? null : guess) ?? scores[0]?.settings.task;

@@ -92,7 +92,7 @@ export const useRewardDefaults = (engine: EngineId, task: string) =>
 export function useCurrentRecipe(engine: EngineId, task: string | null) {
   const { data: engines } = useEngines();
   // A skill may only exist in another checkout, whose settings cannot be read from here.
-  const known = engines?.find((e) => e.id === engine)?.tasks.includes(task ?? '') ?? false;
+  const known = engines?.find((e) => e.id === engine)?.tasks.some((t) => t.name === task) ?? false;
   return useQuery({
     queryKey: ['recipe', engine, task],
     queryFn: () => unwrap(client.GET('/api/recipe', { params: { query: { engine, task: task! } } })),

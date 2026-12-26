@@ -22,9 +22,15 @@ from mjlab.utils.lab_api.math import quat_apply_inverse, quat_apply_yaw, yaw_qua
 from mjlab.utils.torch import configure_torch_backends
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "in_engine"))
+from known_skills import SKILLS
 from robot_test import NUM_ENVS, measure_all, run_tests, without_weights
 from skill_test import ROBOTS, prepare_skill, run_skill, skill_of
 
+# Objects of the skills in ``known_skills.py``, as the page draws them.
+THINGS = (
+    {"name": "ball", "shape": "ball", "size": [0.035]},
+    {"name": "plate", "shape": "box", "size": [0.18, 0.18, 0.02]},
+)
 # Where a push comes from, as a unit vector in the robot's heading frame.
 SIDES = {
     "front": (1.0, 0.0, 0.0),
@@ -85,21 +91,14 @@ class TestedRobot:
 
     # For skills.
 
-    def air_time(self) -> torch.Tensor:
-        sensor = self.env.scene.sensors["feet_ground_contact"]
-        return sensor.data.current_air_time[:, :2].min(dim=1).values
+    def things(self) -> list[dict]:
+        return [thing for thing in THINGS if thing["name"] in self.env.scene.entities]
 
-    def turned(self) -> torch.Tensor:
-        return self.env._backflip_max
-
-    def thing(self, name: str) -> torch.Tensor | None:
-        try:
-            data = self.env.scene[name].data
-        except KeyError:
-            return None
+    def thing(self, name: str) -> torch.Tensor:
+        data = self.env.scene[name].data
         position = data.root_link_pos_w - self.env.scene.env_origins
         rotation = data.root_link_quat_w[:, [1, 2, 3, 0]]
-        return torch.cat((position, rotation, data.root_link_lin_vel_w), dim=1)
+        return torch.cat((position, rotation), dim=1)
 
 
 def main() -> None:
@@ -111,13 +110,13 @@ def main() -> None:
 
     configure_torch_backends()
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
-    skill = skill_of(args.task)
+    skill = skill_of(args.task, SKILLS)
     env_cfg = load_env_cfg(args.task, play=skill is None)
     agent_cfg = load_rl_cfg(args.task)
     env_cfg.seed = agent_cfg.seed
     if skill:
         env_cfg.scene.num_envs = ROBOTS
-        prepare_skill(env_cfg, skill[0], repeat=False)
+        prepare_skill(env_cfg, skill, repeat=False)
     else:
         env_cfg.scene.num_envs = NUM_ENVS
         # Curricula count steps, so they would change the weights and commands during the test.
@@ -138,7 +137,7 @@ def main() -> None:
         policy = runner.get_inference_policy(device=device)
         robot = TestedRobot(env)
         if skill:
-            result = run_skill(env, policy, robot, args.motions, *skill)
+            result = run_skill(env, policy, robot, args.motions, skill)
         else:
             result = run_tests(env, policy, robot, args.motions)
     env.close()

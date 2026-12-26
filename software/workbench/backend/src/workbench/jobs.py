@@ -17,7 +17,6 @@ from .engines import (
     TrainSettings,
     build_command,
     check_settings,
-    engine_config,
     engine_problem,
     run_name,
 )
@@ -25,6 +24,7 @@ from .launcher import ANSI, Launcher, write_spec
 from .runs import RunLibrary
 from .scores import Scorer, ScoreSettings
 from .snapshots import SnapshotStore
+from .tasks import TaskCatalog
 from .viewer import Viewer
 
 log = logging.getLogger(__name__)
@@ -102,6 +102,7 @@ class JobQueue:
         viewer: Viewer,
         scorer: Scorer,
         snapshots: SnapshotStore,
+        tasks: TaskCatalog,
     ):
         self._config = config
         self._runs = runs
@@ -109,6 +110,7 @@ class JobQueue:
         self._viewer = viewer
         self._scorer = scorer
         self._snapshots = snapshots
+        self._tasks = tasks
         self._jobs_dir = config.server.state_dir / "jobs"
         self._jobs_dir.mkdir(parents=True, exist_ok=True)
         self._db: Engine = create_engine(f"sqlite:///{config.server.state_dir / 'workbench.db'}")
@@ -215,18 +217,26 @@ class JobQueue:
         settings = TrainSettings.model_validate_json(job.settings)
         job.started_at = _now()
         try:
-            if problem := engine_problem(self._config, settings.engine):
+            setup = self._tasks.setup(settings.engine, settings.task)
+            if problem := engine_problem(setup.config, settings.engine):
                 raise SettingsError(problem)
             name = run_name(settings, job.id)
             argv, extra_env = build_command(
-                self._config, settings, name, self._checkpoint(settings)
+                setup.config, settings, name, self._checkpoint(settings)
             )
+            extra_env |= setup.environment()
             try:
-                self._snapshots.before_job(job.id, name, settings.engine, argv, extra_env)
+                self._snapshots.before_job(
+                    job.id,
+                    name,
+                    self._tasks.origin(settings.engine, settings.task),
+                    argv,
+                    extra_env,
+                )
             except OSError:  # such as a full disk; the training itself can still work
                 log.exception("Could not save the code of job %s", job.id)
             folder = self._dir(job.id)
-            write_spec(folder, argv, engine_config(self._config, settings.engine).root, extra_env)
+            write_spec(folder, argv, setup.root, extra_env)
             job.handle = self._launcher.start(str(job.id), folder)
             job.status = "running"
         except (OSError, SettingsError) as error:
@@ -245,7 +255,8 @@ class JobQueue:
     # Requests ---------------------------------------------------------------------------------
 
     def create(self, settings: TrainSettings) -> JobView:
-        check_settings(self._config, settings)
+        check_settings(settings)
+        self._tasks.origin(settings.engine, settings.task)
         self._checkpoint(settings)
         if problem := engine_problem(self._config, settings.engine):
             raise SettingsError(problem)

@@ -59,7 +59,15 @@ from isaaclab_tasks.utils import resolve_task_config, setup_preset_cli
 # Python looks for modules beside this file, and what both engines share is one folder up.
 sys.path.append(str(Path(__file__).resolve().parents[1] / "in_engine"))
 from robot_test import NUM_ENVS, measure_all, run_tests, without_weights
-from skill_test import FINAL_STEP, ROBOTS, prepare_skill, run_skill, skill_of
+from skill_test import (
+    FINAL_STEP,
+    ROBOTS,
+    Skill,
+    described_thing,
+    prepare_skill,
+    run_skill,
+    skill_of,
+)
 
 CAMERA_OFFSET = (0.46, -0.38, 0.24)
 CAMERA_TARGET_HEIGHT = 0.14
@@ -80,8 +88,6 @@ BALLS = {
 }
 BALLS_PER_KIND = 3
 THROW_DISTANCE = 0.7
-# Skills that turn the robot upside down.
-TURNS = ("flip", "tumble")
 # Of the trunk only the plate at its back collides, this far behind the body's origin.
 TRUNK_CENTRE = (-0.036, 0.0, 0.0)
 GRAVITY = 9.81
@@ -154,11 +160,12 @@ def prepare(env_cfg, num_envs: int) -> None:
             term.ranges = tuple((0.0, 0.0) for _ in term.ranges)
 
 
-def prepare_play(env_cfg, skill: str | None) -> None:
+def prepare_play(env_cfg, skill: Skill | None) -> None:
     if skill:
         env_cfg.scene.num_envs = 1
         prepare_skill(env_cfg, skill, repeat=True)
-        env_cfg.commands.base_velocity.debug_vis = False
+        if velocity := getattr(env_cfg.commands, "base_velocity", None):
+            velocity.debug_vis = False
     else:
         prepare(env_cfg, 1)
         set_none(env_cfg.terminations, "fell_over")  # let it lie there for a moment instead
@@ -258,7 +265,6 @@ class Player:
         self.skill = skill
         self.robot = Robot(env, walks=skill is None)
         self.dt = env.unwrapped.step_dt
-        self.ranges = env.unwrapped.cfg.commands.base_velocity.ranges
         self.auto = True
         self.auto_time = 0.0
         self.push_steps = 0
@@ -330,7 +336,8 @@ class Player:
         match message["type"]:
             case "walk":
                 self.auto = False
-                ranges = (self.ranges.lin_vel_x, self.ranges.lin_vel_y, self.ranges.ang_vel_z)
+                allowed = self.env.unwrapped.cfg.commands.base_velocity.ranges
+                ranges = (allowed.lin_vel_x, allowed.lin_vel_y, allowed.ang_vel_z)
                 wanted = (message["forward"], message["left"], message["turn"])
                 self._walk(
                     *(min(max(v, low), high) for v, (low, high) in zip(wanted, ranges, strict=True))
@@ -406,17 +413,13 @@ class Player:
             self.push_steps -= 1
             if not self.push_steps:
                 self._release()
-        # Getting up starts on the ground.
-        if self.skill != "standup" and bool(self.robot.fallen()[0]):
-            # A robot in the middle of a flip is upside down for a moment, but has not fallen.
-            self.falls += self.skill not in TURNS and self.down_for == 0
+        may_lie = self.skill is not None and self.skill.may_lie  # starts again at the episode's end
+        if not may_lie and bool(self.robot.fallen()[0]):
+            self.falls += self.down_for == 0
             self.down_for += self.dt
         else:
             self.down_for = 0.0
-        # A tumble takes a while on the ground.
-        patience = SECONDS_DOWN_BEFORE_RESET * (2 if self.skill == "tumble" else 1)
-        if self.reset_wanted or self.down_for > patience:
-            self.falls += self.skill in TURNS and not self.reset_wanted
+        if self.reset_wanted or self.down_for > SECONDS_DOWN_BEFORE_RESET:
             if self.push_steps:
                 self.push_steps = 0
                 self._release()
@@ -459,7 +462,7 @@ class Player:
                         if self.skill
                         else self.robot.command.target[0].tolist(),
                         "velocity": self.smooth.tolist(),
-                        "falls": self.falls,
+                        "falls": None if self.skill and self.skill.may_lie else self.falls,
                         "real_time_factor": steps * self.dt / max(started - since, self.dt),
                     },
                 )
@@ -498,27 +501,15 @@ class TestedRobot(Robot):
 
     # For skills.
 
-    def air_time(self) -> torch.Tensor:
-        feet = self.env.reward_manager.get_term_cfg("hop_landing").params["sensor_cfg"]
-        time_up = self.env.scene.sensors[feet.name].data.current_air_time.torch
-        return time_up[:, feet.body_ids].min(dim=1).values
+    def things(self) -> list[dict]:
+        found = (described_thing(n, o.cfg.spawn) for n, o in self.env.scene.rigid_objects.items())
+        return [thing for thing in found if thing]
 
-    def turned(self) -> torch.Tensor:
-        if tumble := getattr(self.env, "_microduck_tumble", None):
-            return tumble.best
-        return self.env._microduck_flip.best_turned
-
-    def turned_in_air(self) -> torch.Tensor:
-        return self.env._microduck_tumble.air
-
-    def thing(self, name: str) -> torch.Tensor | None:
-        if name not in self.env.scene.keys():  # noqa: SIM118 (a scene is not a dictionary)
-            return None
+    def thing(self, name: str) -> torch.Tensor:
         data = self.env.scene[name].data
         origins = torch.as_tensor(self.env.scene.env_origins, device=self.device)
         position = data.root_link_pos_w.torch - origins
-        parts = (position, data.root_link_quat_w.torch, data.root_link_lin_vel_w.torch)
-        return torch.cat(parts, dim=1)
+        return torch.cat((position, data.root_link_quat_w.torch), dim=1)
 
 
 def main() -> None:
@@ -531,14 +522,13 @@ def main() -> None:
     if checkpoint is None:
         sys.exit(f"No checkpoint in {args.follow} yet")
     skill = skill_of(args.task)
-    kind = skill and skill[0]
     env_cfg, agent_cfg = resolve_task_config(args.task, args.agent, play_mode=skill is None)
     if args.mode == "play":
-        prepare_play(env_cfg, kind)
+        prepare_play(env_cfg, skill)
     else:
         if skill:
             env_cfg.scene.num_envs = ROBOTS
-            prepare_skill(env_cfg, kind, repeat=False)
+            prepare_skill(env_cfg, skill, repeat=False)
         else:
             prepare(env_cfg, NUM_ENVS)
         measure_all(vars(env_cfg.rewards).values())
@@ -553,7 +543,7 @@ def main() -> None:
         env = wrap_rsl_rl_env(env, agent_cfg)
         runner = create_rsl_rl_runner(env, agent_cfg, inference=True)
         if args.mode == "play":
-            player = Player(env, runner, args, kind)
+            player = Player(env, runner, args, skill)
             player.load(checkpoint)
             with contextlib.suppress(KeyboardInterrupt):
                 player.run()
@@ -563,7 +553,7 @@ def main() -> None:
                 policy = runner.get_inference_policy(device=env.unwrapped.device)
                 robot = TestedRobot(env, walks=skill is None)
                 if skill:
-                    result = run_skill(env, policy, robot, args.motions, *skill)
+                    result = run_skill(env, policy, robot, args.motions, skill)
                 else:
                     result = run_tests(env, policy, robot, args.motions)
             write_json(args.output, result)

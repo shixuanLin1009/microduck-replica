@@ -71,8 +71,14 @@ const TASKS: [RegExp, string][] = [
   [/velocity/, '走路'],
 ];
 
-/** What the robot learns, in plain words. mjlab does not record the task, but its folder tells. */
-export function taskTitle(run: Pick<Run, 'task' | 'experiment' | 'world'>) {
+/** A task in a list to choose from. */
+export const taskLabel = (task: { name: string; title?: string | null }) =>
+  task.title ? `${task.title}（${task.name}）` : task.name;
+
+/** What the robot learns, in plain words: from the task package, or else from the name of the task.
+ * mjlab does not record the task, but its folder tells. */
+export function taskTitle(run: Pick<Run, 'task' | 'experiment' | 'world'> & { task_title?: string | null }) {
+  if (run.task_title) return run.task_title;
   const name = taskCode(run);
   const code = name.toLowerCase().replace(/[^a-z0-9]/g, '');
   const title = TASKS.find(([words]) => words.test(code))?.[1];

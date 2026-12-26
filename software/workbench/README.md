@@ -98,9 +98,18 @@ The page of a run shows this at the top and under 設定, where the whole simula
 
 The same program, `backend/src/workbench/in_engine/robot_test.py`, runs in Isaac Lab and in mjlab. 320 simulated robots run at the same time for 8 seconds, 16 per test: eight walking commands, and twelve pushes (1, 2 and 3 N for 0.2 seconds, from four sides) while walking forward at 0.2 m/s. The speed error compares each robot's mean velocity after the first second with its command. Results and recordings (about 3 MB per checkpoint) are kept in the workbench's state folder. Testing a checkpoint again gives slightly different falls, so do not read much into a difference of one or two robots. The results describe the simulation, not the real robot.
 
-Runs of other skills (`backend/src/workbench/in_engine/skill_test.py`) are tested on the skill instead: 256 robots do it once in the training's environment, without the random pushes. The second part of the task name tells the skill: hop, flips, tumbles (a full turn that may touch the ground), kicks, dance and standing up. Other tasks only get "still standing at the end". The page shows the share that succeeded, what each part of the skill reached, and recordings of one robot that succeeded and one that failed, or one per starting position for standing up. The ball and the plate that throws the robot up for a flip are drawn too.
+Runs of other skills are tested on the skill instead: 256 robots do it once in the training's environment, without the random pushes. The page shows the share that succeeded, what each part of the skill reached, and recordings of one robot that succeeded and one that failed, or one per way to start. Objects such as the ball are drawn too. What counts as success is defined by the task package, as described below.
 
-The test and the live view run the code of the checkout that the run was trained from, so a skill that only exists in another git worktree works without adding its task to `workbench.toml`. For a finished Isaac Lab run that is the best matching checkout, as described under "Rewards, penalties and saved code".
+The test and the live view run the code of the checkout that the run was trained from. For a finished Isaac Lab run that is the best matching checkout, as described under "Rewards, penalties and saved code". When a task has changed since, an old policy is tested in the new environment and can look like a failure, so give a task that changes a lot a new name.
+
+## Add a skill
+
+A new skill needs no change to the workbench and no restart. In the task package (`software/training-isaaclab`):
+
+1. Write its environment settings and register the task, with a name such as `Replica-Hop-Flat-MicroDuck-HD1910FT`. The second part names the skill. The page lists every registered task whose name fits `task_filter` in `workbench.toml` (default: `HD1910`) within about ten seconds. Then it can be trained, continued, watched, steered and explained like the others.
+2. Describe how to test it: one entry in `SKILLS` in the package's `skill_tests.py`, with its title, what to measure and what counts as success. That file explains every key. The page shows the title and the numbers with the names and units given there. Without an entry, the test only tells whether the robot stands at the end.
+
+Isaac Lab tasks may also be in another checkout of the same repository (`git worktree`). The configured checkout is searched first, then the one with the newest commit, and the page names the folder. mjlab writes its runs below the checkout that trains, so there only the configured checkout is used. The old mjlab skill runs are tested with `mjlab_env/known_skills.py`.
 
 ## Open it from another computer
 

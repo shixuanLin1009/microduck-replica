@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 
 from conftest import ISAAC_TASK, settings, wait_for
 
+from workbench.origins import Origin
 from workbench.recipe import flatten, guess_task
 from workbench.runs import RunLibrary
 from workbench.snapshots import SnapshotStore
@@ -162,7 +163,7 @@ def test_training_from_a_terminal_is_saved_too(config):
 def test_run_of_a_waiting_job_is_not_saved_twice(config):
     config.server.state_dir.mkdir()
     store = SnapshotStore(config, RunLibrary(config))
-    store.before_job(7, "walk_wb7", "isaaclab", ["train"], {})
+    store.before_job(7, "walk_wb7", Origin(config.engines.isaaclab), ["train"], {})
     name = f"{datetime.now():%Y-%m-%d_%H-%M-%S}_walk_wb7"
     (config.engines.isaaclab.log_root / "flat" / name / "params").mkdir(parents=True)
     store.tick()

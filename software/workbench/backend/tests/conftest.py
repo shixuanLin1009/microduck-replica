@@ -26,6 +26,7 @@ def config(tmp_path) -> Config:
             "play_command": [sys.executable, str(FAKE_PLAY)],
         }
     fake_project.write(tmp_path / "isaaclab", tmp_path / "project")
+    fake_project.write_mjlab(tmp_path / "mjlab")
     robot = {"model": tmp_path / "robot" / "robot_walk.xml"}
     server = {"state_dir": tmp_path / "state", "launcher": "process"}
     return Config.model_validate(

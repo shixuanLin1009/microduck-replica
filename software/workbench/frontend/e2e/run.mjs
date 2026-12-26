@@ -3,7 +3,7 @@
 // Set CHROMIUM to a browser binary, and SHOTS to a folder to keep screenshots.
 import { execFileSync, spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -20,7 +20,14 @@ mkdirSync(join(work, 'mjlab'));
 const python = join(backend, '.venv/bin/python');
 const fake = join(backend, 'tests/fake_train.py');
 const fakePlay = join(backend, 'tests/fake_play.py');
-execFileSync(python, [join(backend, 'tests/fake_project.py'), isaac, join(work, 'project')]);
+execFileSync(python, [join(backend, 'tests/fake_project.py'), isaac, join(work, 'project'), join(work, 'mjlab')]);
+// A skill that nothing in the workbench knows. Its package registers and describes it.
+const tasks = join(work, 'project/src/microduck_hd1910_isaaclab');
+appendFileSync(
+  join(tasks, 'tasks.py'),
+  '\ngym.register(id="Replica-Hop-Flat-MicroDuck-HD1910FT", kwargs={"env_cfg_entry_point": f"{_CFG}:DuckEnvCfg"})\n',
+);
+writeFileSync(join(tasks, 'skill_tests.py'), 'SKILLS = {"Hop": {"title": "三級跳"}}\n');
 const engine = (id, root) =>
   `[engines.${id}]\nroot = ${JSON.stringify(root)}\ncommand = ${JSON.stringify([python, fake, id])}\n` +
   `play_command = ${JSON.stringify([python, fakePlay])}\n`;
@@ -103,6 +110,16 @@ try {
   await page.waitForURL(/\/jobs\/2$/);
   const [job] = await fetch(`${URL}/api/jobs`).then((r) => r.json());
   assert.deepEqual(job.settings.reward_weights, { air_time: 1.5 });
+
+  // A skill can be chosen by the name that its package gives it.
+  await page.goto(`${URL}/new`);
+  await page.getByRole('combobox', { name: '任務' }).click();
+  await shot('new-tasks');
+  await page.getByRole('option', { name: '三級跳（Replica-Hop-Flat-MicroDuck-HD1910FT）' }).click();
+  await page.getByText('讓 256 隻機器人各做一次這個動作').waitFor();
+  await page.getByRole('button', { name: '更多設定' }).click();
+  assert.equal(await page.getByLabel('左右對稱訓練').count(), 0);
+  await shot('new-skill');
 
   // A second one waits its turn.
   await page.goto(`${URL}/new?job=2`);
@@ -251,7 +268,7 @@ try {
   await page.locator('.run-joints span', { hasText: /^14$/ }).click();
   await page.locator('.run-joint[data-marked="true"]', { hasText: 'right_ankle' }).waitFor();
 
-  // A run of another skill: its own numbers, no walking commands, and no training from here.
+  // A run of another skill: its own numbers and no walking commands.
   const jumps = await fetch(`${URL}/api/runs`).then((r) => r.json());
   const { path: walked } = await fetch(`${URL}/api/runs/${jumps.find((r) => r.name === 'baseline_smoke_wb1').id}`).then((r) => r.json());
   const jumped = join(isaac, 'logs/rsl_rl/fake_hop/2026-01-02_03-04-05_jump');
@@ -262,7 +279,8 @@ try {
   await page.getByText('雙腳離地').waitFor();
   await page.getByText('3.1 公分').waitFor();
   assert.equal(await page.getByRole('combobox', { name: '任務' }).count(), 0);
-  assert.equal(await page.getByRole('link', { name: '從這裡接續' }).count(), 0);
+  await page.getByRole('link', { name: '從這裡接續' }).waitFor();
+  await page.getByText('這是測試用的跳躍。').waitFor();
   await page.getByRole('button', { name: '成功的一隻' }).click();
   await page.getByRole('slider', { name: '播放位置' }).fill('37');
   await shot('skill');

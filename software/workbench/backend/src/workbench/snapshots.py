@@ -134,12 +134,11 @@ class SnapshotStore:
     # Saving -----------------------------------------------------------------------------------
 
     def before_job(
-        self, job_id: int, run_name: str, engine: EngineId, command: list[str], env: dict[str, str]
+        self, job_id: int, run_name: str, origin: Origin, command: list[str], env: dict[str, str]
     ) -> None:
         """Copy the code for a job that is about to start. Its run folder does not exist yet."""
         folder = self._root / f"job-{job_id}"
         shutil.rmtree(folder, ignore_errors=True)
-        origin = Origin(engine_config(self._config, engine))
         self._save(folder, origin, command=command, environment=env)
         (folder / "run-name").write_text(run_name, encoding="utf-8")
 
@@ -280,7 +279,7 @@ class SnapshotStore:
         if engine == "mjlab":
             root = origin_of_run(engine, config, run, None).config.root
             return root == config.root or any(f.path.is_relative_to(root) for f in own)
-        if task is None or task in config.tasks:
+        if task is None:
             return True
         return registers(own, read_texts(own, self._root / run_id / "files"), task)
 

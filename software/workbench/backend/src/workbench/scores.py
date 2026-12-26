@@ -5,7 +5,6 @@ the GPU. Results stay in the workbench's own state folder, not in the training f
 """
 
 import logging
-import os
 import shutil
 import threading
 from datetime import UTC, datetime
@@ -20,8 +19,6 @@ from .engines import (
     EngineId,
     SettingsError,
     build_score_command,
-    check_task,
-    engine_config,
     engine_problem,
     run_environment,
 )
@@ -57,11 +54,14 @@ class PushResult(BaseModel):
 
 
 class SkillResult(BaseModel):
-    kind: Literal["standup", "kick", "hop", "flip", "tumble", "dance", "other"]
     # Share of the robots that did the whole skill and then stood.
     success_rate: float
     # Shares of the robots, and medians such as the height of a jump, by name.
-    metrics: dict[str, float]
+    metrics: dict[str, float | None]
+    # Title and unit of the numbers, and titles of the ways to start, from the task package.
+    titles: dict[str, tuple[str, str]] = {}
+    starts: dict[str, str] = {}
+    note: str = ""
     # Objects in the scene, such as the ball to kick or the plate that throws the robot up.
     things: list[str] = []
 
@@ -194,8 +194,7 @@ class Scorer:
         ref = settings.checkpoint
         self._runs.checkpoint(ref)
         engine = _engine(ref)
-        config, _ = self._recipes.setup(ref.run_id, settings.task)
-        check_task(config, engine, settings.task)
+        config = self._recipes.setup(ref.run_id, settings.task).config
         if problem := engine_problem(config, engine):
             raise SettingsError(problem)
         folder = self._dir(ref)
@@ -235,12 +234,10 @@ class Scorer:
             checkpoint = self._runs.checkpoint(state.settings.checkpoint)
             engine = _engine(state.settings.checkpoint)
             task = state.settings.task
-            config, first = self._recipes.setup(state.settings.checkpoint.run_id, task)
-            command = build_score_command(config, engine, task, checkpoint, folder)
-            env = run_environment(checkpoint.parent)
-            if first:
-                env["PYTHONPATH"] = os.pathsep.join(map(str, first))
-            write_spec(folder, command, engine_config(config, engine).root, env)
+            setup = self._recipes.setup(state.settings.checkpoint.run_id, task)
+            command = build_score_command(setup.config, engine, task, checkpoint, folder)
+            env = setup.test_environment() | run_environment(checkpoint.parent)
+            write_spec(folder, command, setup.root, env)
             state.handle = self._launcher.start("score", folder)
         except (OSError, SettingsError) as error:
             state.error = str(error)

@@ -9,12 +9,14 @@ import time
 from datetime import datetime, timedelta
 
 import pytest
+from conftest import settings, wait_for
 from fake_project import FILES
 from fastapi.testclient import TestClient
 
 from workbench.app import create_app
 from workbench.runs import RunLibrary
 from workbench.snapshots import SnapshotStore
+from workbench.tasks import TaskCatalog, skill_titles
 from workbench.viewer import LOCAL_ONLY
 
 PACKAGE = "src/microduck_hd1910_isaaclab"
@@ -253,3 +255,46 @@ def test_skill_is_tested_with_the_code_of_its_checkout(config, checkouts, client
     assert view.status_code == 201
     spec = json.loads((config.server.state_dir / "viewer" / "spec.json").read_text())
     assert spec["env"]["PYTHONPATH"].split(os.pathsep) == [str(LOCAL_ONLY), str(source)]
+
+
+def test_skill_of_another_checkout_is_offered_and_trained(config, checkouts, client):
+    main, skills = checkouts
+    described = 'SKILLS = {"Hop": {"title": "跳躍", **OTHER}, "Spin": SPIN}\n'
+    write(skills / "training-isaaclab", {f"{PACKAGE}/skill_tests.py": described})
+    source = skills / "training-isaaclab/src"
+    isaac, mjlab = client.get("/api/engines").json()
+    tasks = {task["name"]: task for task in isaac["tasks"]}
+    assert tasks[SKILL] == {
+        "name": SKILL,
+        "title": "跳躍",
+        "walks": False,
+        "checkout": str(skills / "training-isaaclab"),
+    }
+    walk = tasks["Replica-Velocity-Flat-MicroDuck-HD1910"]
+    assert walk["walks"] and walk["checkout"] is None
+    # mjlab would write the runs of another checkout to a folder of its own.
+    assert [task["name"] for task in mjlab["tasks"]] == ["Mjlab-Velocity-Flat-MicroDuck-HD1910"]
+
+    job = client.post("/api/jobs", json=settings(task=SKILL, score=False)).json()
+    done = wait_for(client, job["id"], "completed")
+    saved = client.get(f"/api/runs/{done['run_id']}/code").json()["snapshot"]
+    assert saved["environment"] == {"PYTHONPATH": str(source)}
+    assert str(source / "microduck_hd1910_isaaclab/hop_mdp.py") in {
+        file["path"] for file in saved["files"]
+    }
+    [run] = client.get("/api/runs").json()
+    assert run["task_title"] == "跳躍"
+
+    assert client.post("/api/jobs", json=settings(task="Other-HD1910")).status_code == 422
+    assert client.post("/api/jobs", json=settings(task=SKILL, symmetry=True)).status_code == 422
+
+    # Merged into the main checkout, it is taken from there.
+    git(main, "merge", "-q", git(skills, "rev-parse", "HEAD"))
+    assert TaskCatalog(config).origin("isaaclab", SKILL).first == ()
+
+
+def test_skill_without_a_description_and_one_that_cannot_be_read(tmp_path):
+    assert skill_titles("SKILLS: dict = {'Hop': {'seconds': 3}, 'Spin': {'title': '轉'}}") == {
+        "Spin": "轉"
+    }
+    assert skill_titles("SKILLS = make()") == {}

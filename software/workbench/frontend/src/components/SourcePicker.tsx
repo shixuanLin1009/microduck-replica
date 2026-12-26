@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 
 import { type EngineId, isActive, useEngines, useJobs, useRuns } from '../api/client';
-import { taskTitle } from '../lib/runs';
+import { taskLabel, taskTitle } from '../lib/runs';
 import { formatTime } from '../lib/time';
 
 export type Source =
@@ -20,7 +20,7 @@ export function SourcePicker({ children }: { children: (source: Source) => React
   const training = jobs.data?.find((job) => isActive(job) && job.run_id);
   const ready = engines.data && jobs.data;
   const usable = engines.data?.filter((engine) => !engine.problem) ?? [];
-  const firstTask = usable[0] && `code:${usable[0].id}:${usable[0].tasks[0]}`;
+  const firstTask = usable[0] && `code:${usable[0].id}:${usable[0].tasks[0]?.name}`;
   const chosen =
     search.get('from') ?? (ready ? ((training && `run:${training.run_id}`) ?? firstTask ?? null) : null);
 
@@ -30,7 +30,7 @@ export function SourcePicker({ children }: { children: (source: Source) => React
       : []),
     ...usable.map((engine) => ({
       group: `目前的程式碼：${engine.label}`,
-      items: engine.tasks.map((task) => ({ value: `code:${engine.id}:${task}`, label: task })),
+      items: engine.tasks.map((task) => ({ value: `code:${engine.id}:${task.name}`, label: taskLabel(task) })),
     })),
     {
       group: '訓練紀錄',

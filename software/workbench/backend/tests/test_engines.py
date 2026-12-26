@@ -57,7 +57,7 @@ def test_mjlab_command(config):
 @pytest.mark.parametrize(
     "changes",
     [
-        {"task": "Something-Else"},
+        {"task": "Replica-Hop-Flat-MicroDuck-HD1910FT", "symmetry": True},
         {"engine": "mjlab", "task": MJLAB_TASK, "symmetry": True},
         {"engine": "mjlab", "task": MJLAB_TASK, "num_envs": 66},
     ],

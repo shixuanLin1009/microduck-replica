@@ -35,6 +35,7 @@ from .runs import MetricSeries, RewardTerm, RunDetail, RunLibrary, RunSummary
 from .scores import Motion, Scorer, ScoreSettings, ScoreView
 from .snapshots import SnapshotStore, SnapshotView
 from .system import SystemStatus, read_system
+from .tasks import TaskCatalog, TaskInfo
 from .viewer import Command, Viewer, ViewerSettings, ViewerView
 
 FRONTEND = WORKBENCH_DIR / "frontend" / "dist"
@@ -44,7 +45,7 @@ class EngineInfo(BaseModel):
     id: EngineId
     label: str
     root: str
-    tasks: list[str]
+    tasks: list[TaskInfo]
     problem: str | None
 
 
@@ -70,11 +71,12 @@ def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
     runs = RunLibrary(config)
     launcher = make_launcher(config.server.launcher)
     snapshots = SnapshotStore(config, runs)
-    recipes = Recipes(config, runs, snapshots)
+    catalog = TaskCatalog(config)
+    recipes = Recipes(config, runs, snapshots, catalog)
     viewer = Viewer(runs, recipes, launcher, config.server.state_dir)
     scorer = Scorer(runs, recipes, launcher, config.server.state_dir)
     environments = Environments(recipes)
-    jobs = JobQueue(config, runs, launcher, viewer, scorer, snapshots)
+    jobs = JobQueue(config, runs, launcher, viewer, scorer, snapshots, catalog)
     models = ModelLibrary(config)
     robot = RobotModel(config.robot.model)
 
@@ -125,7 +127,7 @@ def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
                 id=engine,
                 label=label,
                 root=str(get_engine_config(config, engine).root),
-                tasks=get_engine_config(config, engine).tasks,
+                tasks=catalog.tasks(engine),
                 problem=engine_problem(config, engine),
             )
             for engine, label in ENGINE_LABELS.items()
@@ -158,9 +160,12 @@ def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
     def with_tasks(found: list[RunSummary]) -> list[RunSummary]:
         """mjlab runs do not name their task; for runs started here the job knows it."""
         tasks = {job.run_id: job.settings.task for job in jobs.views() if job.run_id}
-        return [
-            run if run.task else run.model_copy(update={"task": tasks.get(run.id)}) for run in found
-        ]
+        named = []
+        for run in found:
+            task = run.task or tasks.get(run.id)
+            title = catalog.title(run.engine, task) if task else None
+            named.append(run.model_copy(update={"task": task, "task_title": title}))
+        return named
 
     @app.get("/api/runs")
     def list_runs() -> list[RunSummary]:

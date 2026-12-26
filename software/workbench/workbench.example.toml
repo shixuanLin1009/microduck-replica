@@ -19,11 +19,8 @@ root = "~/IsaacLab-3.1"
 command = ["uv", "run", "--no-sync", "isaaclab", "train"]
 # Runs the workbench's own play and test program inside Isaac Lab's environment.
 play_command = ["uv", "run", "--no-sync", "python"]
-tasks = [
-  "Replica-Velocity-Flat-MicroDuck-HD1910FT",
-  "Replica-Velocity-Flat-MicroDuck-HD1910",
-  "Replica-Velocity-Rough-MicroDuck-HD1910",
-]
+# The page offers every task that your package registers and whose name fits this regular expression.
+task_filter = "HD1910"
 # Your own task package, and the engine packages it builds on. Both are looked up where the
 # engine's Python finds them, and saved with every run.
 project = "microduck_hd1910_isaaclab"
@@ -34,10 +31,7 @@ libraries = ["isaaclab_tasks.contrib.microduck", "isaaclab_assets.robots.microdu
 root = "software/training"
 command = ["uv", "run", "--frozen", "--no-sync", "train"]
 play_command = ["uv", "run", "--frozen", "--no-sync", "play"]
-tasks = [
-  "Mjlab-Velocity-Flat-MicroDuck-HD1910",
-  "Mjlab-Velocity-Rough-MicroDuck-HD1910",
-]
+task_filter = "HD1910"
 project = "mjlab_microduck"
 libraries = ["mjlab.tasks.velocity", "mjlab.envs.mdp", "mjlab.sim"]
 

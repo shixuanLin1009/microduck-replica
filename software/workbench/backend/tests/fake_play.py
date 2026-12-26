@@ -56,10 +56,15 @@ SKILL = SCORE | {
     "walks": [],
     "pushes": [],
     "skill": {
-        "kind": "hop",
         "success_rate": 0.98,
         "metrics": {"flew": 1.0, "landed": 0.98, "standing": 0.98, "height_cm": 3.1},
+        "titles": {
+            "flew": ["雙腳離地", "%"],
+            "landed": ["落地後站穩", "%"],
+            "height_cm": ["離地高度", "公分"],
+        },
         "things": ["ball"],
+        "note": "這是測試用的跳躍。",
     },
 }
 

@@ -614,7 +614,7 @@ export interface components {
             /** Root */
             root: string;
             /** Tasks */
-            tasks: string[];
+            tasks: components["schemas"]["TaskInfo"][];
             /** Problem */
             problem: string | null;
         };
@@ -1044,7 +1044,7 @@ export interface components {
                 number
             ];
             /** Falls */
-            falls: number;
+            falls: number | null;
             /** Real Time Factor */
             real_time_factor: number;
         };
@@ -1086,6 +1086,8 @@ export interface components {
             name: string;
             /** Task */
             task: string | null;
+            /** Task Title */
+            task_title?: string | null;
             world: components["schemas"]["World"];
             /** Started At */
             started_at: string | null;
@@ -1236,17 +1238,34 @@ export interface components {
         };
         /** SkillResult */
         SkillResult: {
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "standup" | "kick" | "hop" | "flip" | "tumble" | "dance" | "other";
             /** Success Rate */
             success_rate: number;
             /** Metrics */
             metrics: {
-                [key: string]: number;
+                [key: string]: number | null;
             };
+            /**
+             * Titles
+             * @default {}
+             */
+            titles: {
+                [key: string]: [
+                    string,
+                    string
+                ];
+            };
+            /**
+             * Starts
+             * @default {}
+             */
+            starts: {
+                [key: string]: string;
+            };
+            /**
+             * Note
+             * @default
+             */
+            note: string;
             /**
              * Things
              * @default []
@@ -1319,6 +1338,17 @@ export interface components {
             memory_total_gb: number;
             /** Disk Free Gb */
             disk_free_gb: number;
+        };
+        /** TaskInfo */
+        TaskInfo: {
+            /** Name */
+            name: string;
+            /** Title */
+            title?: string | null;
+            /** Walks */
+            walks: boolean;
+            /** Checkout */
+            checkout?: string | null;
         };
         /** Term */
         Term: {
