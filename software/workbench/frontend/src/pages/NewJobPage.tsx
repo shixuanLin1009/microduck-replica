@@ -161,7 +161,8 @@ function JobForm(props: {
   const { setFieldValue } = form;
   useEffect(() => {
     const wanted = walks ? ITERATIONS : planned;
-    if (typeof wanted === 'number' && values.max_iterations === suggested.current) {
+    if (typeof wanted !== 'number' || wanted === suggested.current) return;
+    if (values.max_iterations === suggested.current) {
       suggested.current = wanted;
       setFieldValue('max_iterations', wanted);
     }
