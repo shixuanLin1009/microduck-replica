@@ -12,6 +12,7 @@ import torch  # noqa: E402
 import microduck_hd1910_isaaclab.tasks  # noqa: E402, F401  (registers the tasks)
 from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry  # noqa: E402
 
+from microduck_hd1910_isaaclab import skill_tests  # noqa: E402
 from microduck_hd1910_isaaclab import constants as c  # noqa: E402
 from microduck_hd1910_isaaclab.skills import flip_mdp, hop_mdp, recover_mdp, tumble_mdp  # noqa: E402
 
@@ -38,6 +39,15 @@ def test_every_skill_uses_the_feetech_robot_and_the_walking_interface(skill):
     for physics in (cfg.sim.physics.default, cfg.sim.physics.newton_mjwarp):
         assert (physics.solver_cfg.iterations, physics.solver_cfg.ls_iterations) == (100, 50)
     assert list(vars(cfg.actions)) == list(vars(walk.actions))
+
+
+def test_every_skill_has_a_test_that_fits_its_task():
+    """The workbench and skill_eval.py use these entries; ``prepare`` names settings of the task."""
+    assert set(SKILLS) == set(skill_tests.SKILLS)
+    for skill, test in skill_tests.SKILLS.items():
+        assert test["title"] and test["seconds"] > 0.0
+        for repeat in (False, True):
+            test.get("prepare", lambda cfg, repeat: None)(_load(skill), repeat)
 
 
 def test_solver_changes_reach_the_default_preset():

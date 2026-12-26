@@ -66,6 +66,9 @@ ENVS=64 bash scripts/train_skills.sh hop:5        # 冒烟测试
 uv run --no-sync python /path/to/scripts/skill_eval.py hop model_4999.pt --json hop.json
 ```
 
+新增一个技能需要三处：`skills/` 里的环境配置、`tasks.py` 里的一行注册、`skill_tests.py` 里 `SKILLS`
+的一个条目（名称、时长、怎样算成功）。训练脚本、评分脚本和网页控制台都从这里读取，不用另外修改。
+
 脚本把本目录的 `src` 放在 `PYTHONPATH` 最前面，因此可以从 git worktree 直接训练，不影响
 已安装的版本。Isaac Lab 默认在 `~/IsaacLab-3.1`，可用 `ISAACLAB=` 修改。
 

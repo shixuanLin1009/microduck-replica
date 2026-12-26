@@ -19,28 +19,24 @@ mkdir -p "$OUT"
 cd "$ISAACLAB" || exit 1
 python=.venv/bin/python
 
-declare -A TASK=(
-  [hop]=Hop [backflip]=Backflip [frontflip]=FrontFlip [dance]=Dance
-  [backtumble]=BackTumble [fronttumble]=FrontTumble
-  [standup]=StandUp [kick-right]=KickRight [kick-left]=KickLeft
-)
-declare -A RUNS=(
-  [hop]=hop [backflip]=backflip [frontflip]=frontflip [dance]=dance
-  [backtumble]=back_tumble [fronttumble]=front_tumble
-  [standup]=standup [kick-right]=kick_right [kick-left]=kick_left
-)
+# The skills are the tasks registered in tasks.py; kick-right, kickright and KickRight are the same.
+declare -A TASK=()
+for name in $(sed -nE 's/^ +\("(\w+)", "\w+_env_cfg".*/\1/p' "$here/src/microduck_hd1910_isaaclab/tasks.py"); do
+  TASK[${name,,}]=$name
+done
 [ $# -gt 0 ] || set -- hop backtumble fronttumble dance standup kick-right kick-left
 
 failed=0
 for item in "$@"; do
   skill=${item%%:*} budget=()
   [[ $item == *:* ]] && budget=(--max_iterations "${item##*:}")
-  task="Replica-${TASK[$skill]:?unknown skill $skill}-Flat-MicroDuck-HD1910FT"
-  runs="logs/rsl_rl/microduck_hd1910ft_${RUNS[$skill]}"
+  key=${skill//-/}
+  task="Replica-${TASK[${key,,}]:?unknown skill $skill}-Flat-MicroDuck-HD1910FT"
   log="$OUT/$skill.log"
   started=$(mktemp)
   echo "[$(date +%T)] $skill: training with $ENVS environments"
   if .venv/bin/isaaclab train --task "$task" --rl_library rsl_rl --num_envs "$ENVS" "${budget[@]}" >"$log" 2>&1 &&
+    runs=$(sed -n 's/.*Logging experiment in directory: //p' "$log" | tail -1) && [ -d "$runs" ] &&
     ckpt=$(find "$runs" -name 'model_*.pt' -newer "$started" | sort -V | tail -1) && [ -n "$ckpt" ] &&
     $python "$here/scripts/skill_eval.py" "$skill" "$ckpt" --json "$OUT/$skill.json" --onnx "$OUT/$skill.onnx" >>"$log" 2>&1; then
     echo "[$(date +%T)] $skill: $ckpt"
