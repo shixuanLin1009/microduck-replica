@@ -1,0 +1,789 @@
+.log {
+  height: 60vh;
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  font: 12px/1.5 ui-monospace, "DejaVu Sans Mono", monospace;
+  white-space: pre;
+  border-radius: var(--mantine-radius-md);
+  background: light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-8));
+  border: 1px solid var(--mantine-color-default-border);
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.run-table td,
+.run-table th {
+  white-space: nowrap;
+}
+
+.numeric {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.source {
+  max-height: 60vh;
+  overflow: auto;
+  white-space: pre;
+}
+
+.patch {
+  margin: 0;
+  padding: 8px;
+  font: 12px/1.5 ui-monospace, "DejaVu Sans Mono", monospace;
+  background: light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-8));
+}
+
+.patch-head {
+  opacity: 0.7;
+}
+
+.patch-add {
+  background: light-dark(var(--mantine-color-green-1), rgb(43 138 62 / 35%));
+}
+
+.patch-remove {
+  background: light-dark(var(--mantine-color-red-1), rgb(201 42 42 / 35%));
+}
+
+.reward-row {
+  display: grid;
+  grid-template-columns: minmax(0, 220px) minmax(0, 1fr) 110px;
+  gap: 12px;
+  align-items: center;
+  padding-right: 8px;
+}
+
+.reward-bar {
+  height: 10px;
+}
+
+.reward-bar > span {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: 0 4px 4px 0;
+}
+
+@media (max-width: 48em) {
+  .reward-row {
+    grid-template-columns: minmax(0, 1fr) 96px;
+  }
+
+  .reward-bar {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+}
+
+.picture {
+  display: block;
+  width: 100%;
+  height: 60vh;
+  border: 0;
+  border-radius: var(--mantine-radius-md);
+}
+
+/* The controls are beside the picture from here on. It stays in sight while they scroll. */
+@media (min-width: 75em) {
+  .picture {
+    position: sticky;
+    top: 72px;
+    height: calc(100dvh - 150px);
+  }
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.header-slot {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+/* One run: the 3D picture fills the page, with the data in a panel over its left side. */
+.run {
+  --run-good: light-dark(#087f5b, #38d9a9);
+  --run-bad: light-dark(#c2410c, #f0915a);
+  --run-fair: light-dark(#8a5a00, #ffd43b);
+  --run-card: light-dark(#fff, var(--mantine-color-dark-7));
+  --run-hover: light-dark(var(--mantine-color-teal-0), var(--mantine-color-dark-6));
+  --run-border: 1px solid var(--mantine-color-default-border);
+  position: relative;
+  height: calc(100dvh - 56px);
+  overflow: hidden;
+}
+
+.run-stage,
+.run-stage > canvas,
+.run-pins,
+.run-pins > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.run-stage > canvas {
+  display: block;
+  touch-action: none;
+}
+
+.run-pins,
+.run-pins > svg {
+  pointer-events: none;
+}
+
+.run-pins line {
+  stroke: var(--run-good);
+  stroke-width: 2;
+}
+
+.run-pins line[data-shown='false'] {
+  display: none;
+}
+
+.run-pins circle {
+  fill: var(--run-good);
+  stroke: var(--run-card);
+  stroke-width: 2;
+}
+
+.run-pins [data-kind='penalty'] circle {
+  fill: var(--run-bad);
+}
+
+.run-pins circle[data-mode='off'] {
+  opacity: 0.25;
+}
+
+.run-pins g[data-joints='true'],
+.run-pins svg[data-joints='true'],
+.run-pins svg[data-joints='true'] ~ .run-label {
+  opacity: 0;
+}
+
+.run-pins svg:not([data-joints='true']) > g:not([data-joints='true']) > circle {
+  cursor: pointer;
+  pointer-events: all;
+}
+
+.run-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 184px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+  background: var(--run-card);
+  border: var(--run-border);
+  border-color: var(--run-good);
+  border-radius: var(--mantine-radius-md);
+}
+
+.run-label > :first-child {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-label > .tabular {
+  font-weight: 600;
+  color: var(--run-good);
+}
+
+.run-label[data-kind='penalty'] .tabular {
+  color: var(--run-bad);
+}
+
+.run-joints {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The 3D code moves the button to the joint, and what is inside is centred on it. */
+.run-joints > button {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+.run-joints > button[data-mode='on'] {
+  z-index: 1;
+}
+
+.run-joints span {
+  position: absolute;
+  top: -10px;
+  left: -10px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: auto;
+  border-radius: 10px;
+}
+
+.run-joints > button[data-mode='on'] > span {
+  padding-right: 10px;
+  background: var(--run-card);
+  box-shadow: 0 0 0 1.5px var(--run-good);
+}
+
+.run-joints > button[data-mode='off'] > span {
+  opacity: 0.35;
+}
+
+.run-joints b,
+.run-joint > b {
+  width: 20px;
+  height: 20px;
+  font-size: 11px;
+  line-height: 20px;
+  color: #fff;
+  text-align: center;
+  background: var(--mantine-color-teal-8);
+  border-radius: 50%;
+}
+
+.run-joint-list {
+  margin: 8px 0;
+}
+
+.run-joint-list > :last-child {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 16px;
+}
+
+.run-joint {
+  grid-template-columns: 20px minmax(0, 1fr);
+}
+
+.run-joint small {
+  display: block;
+  font-size: 12px;
+  color: var(--mantine-color-dimmed);
+}
+
+.run-rail {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 3;
+  width: 68px;
+  padding: 4px;
+  background: var(--run-card);
+  border: var(--run-border);
+  border-radius: var(--mantine-radius-md);
+}
+
+.run-rail button {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 2px;
+  place-items: center;
+  align-content: center;
+  width: 100%;
+  height: 58px;
+  padding: 0;
+  font-size: 12px;
+  color: var(--mantine-color-dimmed);
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: var(--mantine-radius-md);
+  transition: color 0.2s;
+}
+
+.run-rail button:hover {
+  color: var(--mantine-color-text);
+}
+
+.run-rail button[aria-current='true'] {
+  color: #fff;
+}
+
+.run-rail-mark {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: calc(100% - 8px);
+  height: 58px;
+  background: var(--mantine-primary-color-filled);
+  border-radius: var(--mantine-radius-md);
+  transform: translateY(calc(var(--place) * 58px));
+  transition: transform 0.2s ease-out;
+}
+
+.run-panel {
+  position: absolute;
+  top: 12px;
+  bottom: 84px;
+  left: 92px;
+  z-index: 2;
+  max-width: calc(100% - 104px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--run-card);
+  border: var(--run-border);
+  border-radius: var(--mantine-radius-md);
+  scrollbar-width: thin;
+  transition:
+    width 0.2s ease-out,
+    transform 0.2s ease-out,
+    opacity 0.2s;
+}
+
+.run-panel[data-shut='true'] {
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-24px);
+}
+
+.run-panel-body {
+  padding: 16px;
+  animation: run-rise 0.2s ease-out;
+}
+
+.run-row {
+  display: grid;
+  gap: 10px;
+  align-items: center;
+  width: calc(100% + 16px);
+  min-height: 34px;
+  padding: 4px 8px;
+  margin: 0 -8px;
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: var(--mantine-radius-md);
+  transition: background 0.12s;
+}
+
+.run-row:hover:enabled,
+.run-row[data-marked='true'],
+.run-row[aria-pressed='true'] {
+  background: var(--run-hover);
+}
+
+.run-row[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1.5px var(--run-good);
+}
+
+.run-row:disabled {
+  cursor: default;
+}
+
+.run-row > .tabular {
+  text-align: right;
+}
+
+.run-term {
+  grid-template-columns: minmax(0, 1fr) 84px 52px;
+}
+
+.run-test {
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  min-height: 48px;
+}
+
+.run-test > svg {
+  color: var(--run-good);
+}
+
+.run-test:disabled > svg {
+  visibility: hidden;
+}
+
+.run-test small {
+  display: block;
+  font-size: 12px;
+  color: var(--mantine-color-dimmed);
+}
+
+.run-push {
+  width: 100%;
+  margin: 0;
+  text-align: center;
+}
+
+.run-fall {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--run-good);
+}
+
+.run-fall[data-level='fair'] {
+  color: var(--run-fair);
+}
+
+.run-fall[data-level='bad'] {
+  color: var(--run-bad);
+}
+
+.run-bar {
+  height: 7px;
+  overflow: hidden;
+  background: var(--mantine-color-default-border);
+  border-radius: 4px;
+}
+
+.run-bar > i {
+  display: block;
+  height: 100%;
+  background: var(--run-good);
+  transform-origin: left;
+}
+
+.run-term[data-kind='penalty'] .run-bar > i {
+  background: var(--run-bad);
+}
+
+.run-curve {
+  display: block;
+  width: 100%;
+  height: 80px;
+  cursor: pointer;
+}
+
+.run-curve line {
+  stroke: var(--mantine-color-default-border);
+  vector-effect: non-scaling-stroke;
+}
+
+.run-curve polyline {
+  fill: none;
+  stroke: var(--run-good);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.run-curve[data-kind='penalty'] polyline {
+  stroke: var(--run-bad);
+}
+
+.run-curve .playhead {
+  stroke: var(--mantine-color-text);
+}
+
+.run-reading {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  max-width: 260px;
+  padding: 10px 14px;
+  font-size: 13px;
+  background: var(--run-card);
+  border: var(--run-border);
+  border-radius: var(--mantine-radius-md);
+  animation: run-pop 0.2s;
+}
+
+.run-reading b {
+  display: block;
+  font-size: 20px;
+}
+
+.run-command,
+.run-actual,
+.run-ground {
+  font-weight: 600;
+}
+
+.run-command {
+  color: light-dark(#1f6fcb, #5aa5f7);
+}
+
+.run-actual {
+  color: var(--run-bad);
+}
+
+.run-ground {
+  color: light-dark(#1f7a46, #5fc98b);
+}
+
+.run-timeline {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 12px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 56px;
+  padding: 8px 12px;
+  background: var(--run-card);
+  border: var(--run-border);
+  border-radius: var(--mantine-radius-md);
+}
+
+.run-timeline > :not(.run-track) {
+  flex-shrink: 0;
+}
+
+.run-test-select {
+  flex: none;
+  width: 150px;
+}
+
+.run-track {
+  position: relative;
+  flex: 1;
+  min-width: 60px;
+  height: 36px;
+  overflow: hidden;
+  background: var(--run-hover);
+  border-radius: 6px;
+}
+
+.run-track:focus-within {
+  outline: 2px solid var(--run-good);
+}
+
+.run-track > svg,
+.run-track > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+.run-track polygon {
+  fill: var(--run-good);
+  opacity: 0.4;
+}
+
+.run-track > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--mantine-color-text);
+}
+
+.run-track > input {
+  cursor: ew-resize;
+  opacity: 0;
+}
+
+.run-message {
+  position: absolute;
+  inset: 0 0 84px 492px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  color: var(--mantine-color-dimmed);
+}
+
+.run-live {
+  position: absolute;
+  inset: 0 0 0 calc(var(--left) + 8px);
+}
+
+.run-live[data-controls='true'] {
+  right: 340px;
+}
+
+.run-live-picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.run-controls {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  width: 320px;
+  max-height: calc(100% - 24px);
+  overflow: auto;
+}
+
+@keyframes run-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+@keyframes run-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* Phone: the picture above, the data below. */
+@media (max-width: 51.25em) {
+  .run {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: calc(100dvh - 56px);
+    overflow: visible;
+  }
+
+  .run-stage {
+    position: sticky;
+    top: 56px;
+    inset-inline: auto;
+    z-index: 2;
+    order: 1;
+    height: 46dvh;
+    background: var(--mantine-color-body);
+  }
+
+  .run-live,
+  .run-live[data-controls='true'] {
+    position: sticky;
+    inset: auto;
+    top: 56px;
+    z-index: 2;
+    background: var(--mantine-color-body);
+    order: 1;
+    height: 46dvh;
+  }
+
+  .run-controls {
+    position: static;
+    z-index: auto;
+    order: 2;
+    width: auto;
+    max-height: none;
+    margin: 8px;
+    overflow: visible;
+  }
+
+  /* A flex item keeps its z-index even when static, and would cover the picture. */
+  .run-rail {
+    position: static;
+    z-index: auto;
+    display: flex;
+    order: 3;
+    width: auto;
+    margin: 8px;
+  }
+
+  .run-rail button[aria-current='true'] {
+    background: var(--mantine-primary-color-filled);
+  }
+
+  .run-rail-mark {
+    display: none;
+  }
+
+  .run-panel {
+    position: static;
+    z-index: auto;
+    scroll-margin-top: calc(56px + 46dvh + 8px);
+    order: 4;
+    max-width: none;
+    margin: 0 8px 8px;
+    overflow: visible;
+  }
+
+  .run-timeline {
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    gap: 6px;
+    min-height: 48px;
+    padding: 4px 8px;
+  }
+
+  .run-test-select {
+    width: 116px;
+  }
+
+  .run-label {
+    width: 150px;
+  }
+
+  .run-reading {
+    top: 8px;
+    right: 8px;
+    max-width: 190px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .run-message {
+    inset: 0 0 60px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [class^='run-'],
+  [class^='run-'] * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+.run-layer {
+  display: grid;
+  line-height: 1.3;
+}
+
+.run-layer > small {
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.dot {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+/* A setting of the simulated world: what it is, its value, and where it is changed. */
+.setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 5fr);
+  gap: 4px 24px;
+  padding: 10px 0;
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.environment {
+  container-type: inline-size;
+}
+
+@container (max-width: 760px) {
+  .setting-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

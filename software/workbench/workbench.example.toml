@@ -1,0 +1,46 @@
+# Copy to workbench.toml (not tracked by git) and change what differs on your PC.
+# Everything is optional: the values below are the defaults.
+
+[server]
+host = "127.0.0.1"
+port = 8200
+# Extra host names the page may be opened under. Tailscale addresses and names ending in
+# .ts.net always work.
+allowed_hosts = []
+# The port of the menu of all services (software/portal). 0 hides the link to it.
+menu_port = 8100
+# Where jobs, logs and the database live.
+state_dir = "~/.local/state/microduck-workbench"
+# "auto" uses systemd user services when available, otherwise detached processes.
+launcher = "auto"
+
+[engines.isaaclab]
+root = "~/IsaacLab-3.1"
+command = ["uv", "run", "--no-sync", "isaaclab", "train"]
+# Runs the workbench's own play and test program inside Isaac Lab's environment.
+play_command = ["uv", "run", "--no-sync", "python"]
+# The page offers every task that your package registers and whose name fits this regular expression.
+task_filter = "HD1910"
+# The first in the list.
+default_task = "Replica-Velocity-Flat-MicroDuck-HD1910FT"
+# Your own task package, and the engine packages it builds on. Both are looked up where the
+# engine's Python finds them, and saved with every run.
+project = "microduck_hd1910_isaaclab"
+libraries = ["isaaclab_tasks.contrib.microduck", "isaaclab_assets.robots.microduck", "isaaclab.envs.mdp"]
+
+[engines.mjlab]
+# Relative paths start at the repository root.
+root = "software/training"
+command = ["uv", "run", "--frozen", "--no-sync", "train"]
+play_command = ["uv", "run", "--frozen", "--no-sync", "play"]
+task_filter = "HD1910"
+project = "mjlab_microduck"
+libraries = ["mjlab.tasks.velocity", "mjlab.envs.mdp", "mjlab.sim"]
+
+[robot]
+# MuJoCo description of the robot that the page of a run shows.
+model = "software/training/src/mjlab_microduck/robot/microduck/robot_walk.xml"
+
+[models]
+# Searched for .3mf and .stl files, including subfolders. Files are only read.
+folders = ["../microduck-replica-cad"]

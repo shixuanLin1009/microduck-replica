@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>選擇服務</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/pico.min.css">
+<style>
+  /* Pico CSS has no grid of cards that wraps, and no badge. */
+  main.container { max-width: 720px; padding-block: clamp(2rem, 10vh, 5rem); }
+  #services { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 1rem; }
+  #services article { position: relative; margin: 0; }
+  #services article:hover, #services article:focus-within { box-shadow: 0 0 0 2px var(--pico-primary); }
+  #services a { text-decoration: none; color: inherit; }
+  #services a::after { content: ""; position: absolute; inset: 0; } /* the whole card is the link */
+  #services a:focus-visible { box-shadow: none; }
+  #services p { margin-bottom: .75rem; color: var(--pico-muted-color); }
+  .icon { font-size: 2.5rem; line-height: 1; margin-bottom: .75rem; }
+  .state::before { content: "●"; margin-right: .4em; color: var(--pico-muted-color); }
+  .state.on::before { color: var(--pico-primary); }
+</style>
+</head>
+<body>
+<main class="container">
+<h2>選擇服務</h2>
+<!--services-->
+</main>
+<script>
+  // Keep the states current, without touching the page while nothing changed.
+  setInterval(async () => {
+    if (document.hidden) return;
+    try {
+      const answer = await fetch('/services');
+      if (!answer.ok) return;
+      const next = document.createElement('template');
+      next.innerHTML = await answer.text();
+      const list = document.querySelector('#services');
+      if (!list.isEqualNode(next.content.firstElementChild)) list.replaceWith(next.content);
+    } catch {} // the menu itself is not reachable right now
+  }, 5000);
+</script>
+</body>
+</html>
