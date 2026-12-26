@@ -61,6 +61,7 @@ interface FormValues {
 
 const SMOKE = { num_envs: 64, max_iterations: 5, watch: false, score: false };
 
+const ITERATIONS = 6000;
 const ENVIRONMENTS = (task: string) => (task.includes('Rough') ? 16384 : 4096);
 
 function startValues(engines: Engine[], from?: TrainSettings, checkpoint?: Schemas['RunDetail']): FormValues {
@@ -75,7 +76,7 @@ function startValues(engines: Engine[], from?: TrainSettings, checkpoint?: Schem
     task,
     name: from?.name ?? (checkpoint ? `${checkpoint.summary.name} 接續` : ''),
     num_envs: from?.num_envs ?? ENVIRONMENTS(task),
-    max_iterations: from?.max_iterations ?? 6000,
+    max_iterations: from?.max_iterations ?? ITERATIONS,
     seed: from?.seed ?? 42,
     save_interval: from?.save_interval ?? 250,
     learning_rate: from?.learning_rate ?? '',
@@ -154,16 +155,17 @@ function JobForm(props: {
   const walks = task?.walks ?? true;
   const recipe = useCurrentRecipe(values.engine, values.task || null);
 
-  // The task's own number of iterations, unless somebody entered another one.
+  // A skill's own number of iterations, unless somebody entered another one.
   const planned = recipe.data?.agent.max_iterations;
   const suggested = useRef(startsNew ? initial.max_iterations : null);
   const { setFieldValue } = form;
   useEffect(() => {
-    if (typeof planned === 'number' && values.max_iterations === suggested.current) {
-      suggested.current = planned;
-      setFieldValue('max_iterations', planned);
+    const wanted = walks ? ITERATIONS : planned;
+    if (typeof wanted === 'number' && values.max_iterations === suggested.current) {
+      suggested.current = wanted;
+      setFieldValue('max_iterations', wanted);
     }
-  }, [planned, values.max_iterations, setFieldValue]);
+  }, [walks, planned, values.max_iterations, setFieldValue]);
 
   const chooseTask = (task: string) =>
     form.setValues({ task, num_envs: ENVIRONMENTS(task), reward_weights: {} });

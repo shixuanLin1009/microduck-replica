@@ -165,6 +165,8 @@ For page development, run `./start.sh` and, in a second terminal, `npm run dev` 
 | Pushes and balls started from the page | Commands accepted; how they look on the page **not confirmed** |
 | Rewards, penalties and their places for the three real tasks, with the uncommitted reward edits (Isaac Lab and mjlab settings read without a GPU) | Works; every weight equals the one in the code it points to |
 | Tests of the Isaac Lab skills with 256 robots, against the skill training's own evaluation with 512 (in brackets) | Hop 99% (100%), backflip 99% (99.6%), front flip 99% (99.0%), kicks 100% (100%), dance 98% standing (97%), first get-up 18% (17%) |
+| Tasks found by the workbench on the PC: three walking tasks and nine skills from another worktree, a smoke training of the hop from the page, tests of ten skill runs | Works; the numbers are the same as before the tests moved to the task package |
+| A made-up task registered in a copy of the task package | Listed without a restart, tested and played; without an entry in `skill_tests.py` its test only checks standing |
 | Live view of hop, backflip, right kick, dance and get-up (Isaac Lab), and of hop, right kick and backflip (mjlab) | Opens in 6-8 s and ran without a crash; pushes and balls work in Isaac Lab |
 | Simulation parameters of the real tasks, Isaac Lab flat (Feetech fit) and mjlab rough (Luwu fit), settings read in a cloud container without a GPU | Works; the values and places were checked by reading, not against a motor on a test bench |
 | Rewards and real shares of a 20,000-iteration run, and of a run whose reward function was deleted since | Works; the missing function is reported |

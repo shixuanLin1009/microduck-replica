@@ -7,6 +7,9 @@ import { isWalking, pushName, type ScoreResult, SIDES, skillMetrics, sortTests, 
 import { formatTime } from '../../lib/time';
 import type { Recording } from './RunWorkspace';
 
+/** For results from before the task package had a note of its own. */
+const PLATE = '機器人是由一塊會彈起的平台拋上去的，不是自己跳起來。';
+
 /** Test results. Each one plays the recorded motion of that test. */
 export function ScoreList(props: {
   recording: Recording;
@@ -65,7 +68,7 @@ export function ScoreList(props: {
         <Text size="xs" c="dimmed">
           {formatTime(score.created_at)} 評估，{score.result.robots_per_test} 隻機器人各做一次，
           {score.result.seconds} 秒，在訓練用的環境裡，但不會推它。百分比是機器人的比例，其他數字是中位數。
-          {score.result.skill.note}
+          {score.result.skill.note || (score.result.skill.things.includes('plate') && PLATE)}
           這是模擬，不代表真機。
         </Text>
       )}
