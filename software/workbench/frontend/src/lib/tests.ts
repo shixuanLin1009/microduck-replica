@@ -36,6 +36,7 @@ type Unit = 'share' | 'cm' | 's' | 'm' | 'm/s' | '°';
 const METRICS: [string, string, Unit][] = [
   ['flew', '雙腳離地', 'share'],
   ['full_turn', '轉滿一圈', 'share'],
+  ['turned_again', '又多轉了一圈', 'share'],
   ['hit', '踢到球', 'share'],
   ['landed', '落地後站穩', 'share'],
   ['standing', '最後站著', 'share'],

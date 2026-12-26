@@ -47,7 +47,7 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
 
 ## The live simulation
 
-- Isaac Lab runs use `backend/src/workbench/isaac/arena.py`, which runs inside Isaac Lab's own environment with one robot. mjlab runs use mjlab's `play` program, which has its own controls in the picture and no pushes or balls.
+- Isaac Lab runs use `backend/src/workbench/isaac/arena.py`, which runs inside Isaac Lab's own environment with one robot. mjlab runs use mjlab's `play` program (for other skills through `mjlab_env/play.py`), which has its own controls in the picture and no pushes or balls.
 - During a training the view shows the newest checkpoint and moves on when a newer one is saved. It is a second, small simulation, so it costs some GPU time; switch it off in the training form if you need all of it. If you close the view, it stays closed for that training.
 - The robot demonstrates a fixed walk until you give a command. When it falls, it is put back on its feet after 1.5 seconds.
 - Balls hit the whole body because the view uses the robot model with full collision shapes. Training and the tests use the walking model, where only the soles collide.
@@ -155,6 +155,8 @@ For page development, run `./start.sh` and, in a second terminal, `npm run dev` 
 | Recorded body positions compared with the joints of the robot model, both engines | Agree within 0.2 mm |
 | Pushes and balls started from the page | Commands accepted; how they look on the page **not confirmed** |
 | Rewards, penalties and their places for the three real tasks, with the uncommitted reward edits (Isaac Lab and mjlab settings read without a GPU) | Works; every weight equals the one in the code it points to |
+| Tests of the Isaac Lab skills with 256 robots, against the skill training's own evaluation with 512 (in brackets) | Hop 99% (100%), backflip 99% (99.6%), front flip 99% (99.0%), kicks 100% (100%), dance 98% standing (97%), first get-up 18% (17%) |
+| Live view of hop, backflip, right kick, dance and get-up (Isaac Lab), and of hop, right kick and backflip (mjlab) | Opens in 6-8 s and ran without a crash; pushes and balls work in Isaac Lab |
 | Simulation parameters of the real tasks, Isaac Lab flat (Feetech fit) and mjlab rough (Luwu fit), settings read in a cloud container without a GPU | Works; the values and places were checked by reading, not against a motor on a test bench |
 | Rewards and real shares of a 20,000-iteration run, and of a run whose reward function was deleted since | Works; the missing function is reported |
 | Saving the code of both engines on the PC | Works; 0.05 s each, copies identical to the files |

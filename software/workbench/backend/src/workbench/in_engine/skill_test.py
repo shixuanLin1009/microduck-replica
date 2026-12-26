@@ -23,11 +23,12 @@ from robot_test import RECORD_HZ, _rounded
 ROBOTS = 256
 # Longer than any training, so that every curriculum is at its last stage.
 FINAL_STEP = 10**7
-HOP_AT_S = 0.5
+START_AT_S = 0.5
 STAND_COS, STAND_Z = math.cos(math.radians(20.0)), 0.095  # it stands at 0.115 m
 FALLEN_COS = 0.5
 MIN_FLIGHT_S = 0.04
 FULL_TURN_DEG = 330.0
+SECOND_TURN_DEG = 540.0
 MIN_BALL_SPEED = 0.1
 GRAVITY = 9.81
 
@@ -90,9 +91,10 @@ def prepare_skill(cfg, kind: str, repeat: bool) -> None:
     if kind == "standup":
         _drop(cfg.curriculum, "ground_state_mix")
         _drop(cfg.events, "lean")  # half fallen starts, which only help the training
-        _get(cfg.events, "set_ground_state").params.update(
-            face_down_prob=0.4, face_up_prob=0.4, sitting_prob=0.2, standing_prob=0.0
-        )
+        starts = _get(cfg.events, "set_ground_state").params
+        starts.update(face_down_prob=0.4, face_up_prob=0.4, sitting_prob=0.2, standing_prob=0.0)
+        if "face_up_roll_max" in starts:  # how far a robot on its back may lie on its side
+            starts["face_up_roll_max"] = math.radians(90.0)
         for name in ("head_pose", "body_pose"):
             if command := _get(cfg.commands, name):
                 command.zero_command_prob = 1.0
@@ -103,9 +105,12 @@ def prepare_skill(cfg, kind: str, repeat: bool) -> None:
     elif kind == "tumble":  # training starts some robots in the middle of the turn
         _drop(cfg.curriculum, "midway_starts")
         _get(cfg.events, "start_tumble").params["midway_prob"] = 0.0
+        command = _get(cfg.commands, "base_velocity")
+        if hasattr(command, "delay_range_s"):  # the first version turned without a command
+            command.delay_range_s = (START_AT_S, START_AT_S)
     elif kind == "hop" and not repeat:
         command = _get(cfg.commands, "base_velocity") or _get(cfg.commands, "twist")
-        command.delay_range_s = (HOP_AT_S, HOP_AT_S)
+        command.delay_range_s = (START_AT_S, START_AT_S)
         command.recover_s = 1.0e6  # one jump only
 
 
@@ -201,7 +206,7 @@ def run_skill(env, policy, robot, motions: Path, kind: str, seconds: float) -> d
 def _judge(kind: str, seen: dict, upright, standing, robot, dt: float) -> tuple:
     """Which robots did it, and the numbers of the skill."""
     if kind == "hop":
-        start = round(HOP_AT_S / dt)
+        start = round(START_AT_S / dt)
         # Lying on the back also keeps both feet in the air, so only an upright robot flies.
         tilted = (seen["cos"] < 0.87).int().cumsum(dim=0) > 0
         flight = (seen["air"] * ~tilted)[start:].max(dim=0).values
@@ -217,10 +222,13 @@ def _judge(kind: str, seen: dict, upright, standing, robot, dt: float) -> tuple:
     if kind in ("flip", "tumble"):
         turned = torch.rad2deg(robot.turned())
         full = turned >= FULL_TURN_DEG
-        done = full & standing
+        # One turn is asked for. A tumble must not go on with a second one.
+        again = (turned > SECOND_TURN_DEG) & (kind == "tumble")
+        done = full & standing & ~again
         numbers = {"full_turn": _share(full), "landed": _share(done), "turn_deg": _middle(turned)}
         if kind == "tumble":
             numbers["air_turn_deg"] = _middle(torch.rad2deg(robot.turned_in_air()))
+            numbers["turned_again"] = _share(again)
         return done, numbers
     if kind == "kick":
         ahead = seen["ahead"][0] / seen["ahead"][0].norm(dim=1, keepdim=True)
