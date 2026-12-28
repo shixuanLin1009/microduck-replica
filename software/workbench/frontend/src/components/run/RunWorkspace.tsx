@@ -103,7 +103,14 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
   const tests = sortTests(recording.score?.motions ?? []);
   const wantedTest = search.get('test') ?? 'forward_fast';
   const test = tests.includes(wantedTest) ? wantedTest : (tests[0] ?? null);
-  const motion = useMotion(summary.id, checkpoint?.file ?? null, test).data ?? null;
+  const shownScore = own.find((s) => s.settings.checkpoint.file === checkpoint?.file);
+  const motion =
+    useMotion(
+      summary.id,
+      checkpoint?.file ?? null,
+      test,
+      shownScore?.result_created_at ?? shownScore?.created_at,
+    ).data ?? null;
   const playback = useMemo(() => motion && new Playback(motion.poses.length, motion.fps), [motion]);
   const points = useMemo(
     () => (motion && recipe.data ? scoreMotion(motion, recipe.data, iteration) : null),
@@ -476,7 +483,11 @@ function HeaderBar(props: {
       {checkpoint && props.trainable && (
         <Button
           component={Link}
-          to={`/new?${new URLSearchParams({ run: summary.id, checkpoint: checkpoint.file })}`}
+          to={`/new?${new URLSearchParams({
+            run: summary.id,
+            checkpoint: checkpoint.file,
+            ...(task ? { task } : {}),
+          })}`}
           variant="default"
           size="xs"
           visibleFrom="md"

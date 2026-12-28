@@ -415,6 +415,9 @@ class Recipes:
             raise SettingsError(f"這筆訓練不是這個任務：{task}")
         return Setup.of(self._config, engine, self._snapshots.origin(run_id))
 
+    def own_task(self, run_id: str) -> str | None:
+        return self._own_task(run_id)
+
     def _own_task(self, run_id: str) -> str | None:
         recorded = recorded_task(self._runs.path(run_id))
         return recorded or self._guess(run_id, self._code(run_id)[3])[0]

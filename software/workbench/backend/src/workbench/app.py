@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from .access import AccessMiddleware
 from .config import WORKBENCH_DIR, Config
+from .continuation import Continuation, continuation
 from .engines import (
     ENGINE_LABELS,
     CheckpointRef,
@@ -179,6 +180,11 @@ def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
     @app.patch("/api/runs/{run_id}", status_code=204)
     def change_run(run_id: str, change: RunChange) -> None:
         runs.hide(run_id, change.hidden)
+
+    @app.get("/api/runs/{run_id}/continuation")
+    def get_continuation(run_id: str) -> Continuation:
+        """Settings of an earlier training, to continue from one of its checkpoints."""
+        return continuation(run_id, runs, jobs, scorer, recipes)
 
     @app.delete("/api/runs/{run_id}", status_code=204)
     def delete_run(run_id: str) -> None:

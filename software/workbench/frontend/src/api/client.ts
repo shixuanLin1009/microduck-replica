@@ -81,6 +81,18 @@ export const fetchMetrics = (id: string, tags: string[]) =>
     }),
   );
 
+export const useContinuation = (id: string | null) =>
+  useQuery({
+    queryKey: ['runs', id, 'continuation'],
+    queryFn: () =>
+      unwrap(
+        client.GET('/api/runs/{run_id}/continuation', { params: { path: { run_id: id! } } }),
+      ),
+    enabled: id !== null,
+    // The form takes its values once, so wait for a fresh answer.
+    gcTime: 0,
+  });
+
 export const useRewardDefaults = (engine: EngineId, task: string) =>
   useQuery({
     queryKey: ['reward-defaults', engine, task],
@@ -262,16 +274,19 @@ export function useAddScore() {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (body: Schemas['ScoreSettings']) => unwrap(client.POST('/api/scores', { body })),
-    onSuccess: (_, { checkpoint: { run_id, file } }) => {
-      queries.removeQueries({ queryKey: ['scores', run_id, file] }); // the old recordings
-      return queries.invalidateQueries({ queryKey: ['scores'], exact: true });
-    },
+    // Earlier recordings stay until the new test succeeds. Their query key changes with the result.
+    onSuccess: () => queries.invalidateQueries({ queryKey: ['scores'], exact: true }),
   });
 }
 
-export const useMotion = (id: string, file: string | null, test: string | null) =>
+export const useMotion = (
+  id: string,
+  file: string | null,
+  test: string | null,
+  version?: string | null,
+) =>
   useQuery({
-    queryKey: ['scores', id, file, test],
+    queryKey: ['scores', id, file, test, version ?? null],
     queryFn: () =>
       unwrap(
         client.GET('/api/scores/{run_id}/{file}/motions/{test}', {

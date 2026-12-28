@@ -24,6 +24,7 @@ import {
   errorMessage,
   type Schemas,
   type TrainSettings,
+  useContinuation,
   useCreateJob,
   useCurrentRecipe,
   useEngines,
@@ -64,28 +65,46 @@ const SMOKE = { num_envs: 64, max_iterations: 5, watch: false, score: false };
 const ITERATIONS = 6000;
 const ENVIRONMENTS = (task: string) => (task.includes('Rough') ? 16384 : 4096);
 
-function startValues(engines: Engine[], from?: TrainSettings, checkpoint?: Schemas['RunDetail']): FormValues {
+function startValues(
+  engines: Engine[],
+  from?: TrainSettings,
+  checkpoint?: Schemas['RunDetail'],
+  restored?: Schemas['Continuation'],
+  chosenTask?: string | null,
+): FormValues {
   const engine =
     engines.find((e) => e.id === (from?.engine ?? checkpoint?.summary.engine)) ??
     engines.find((e) => !e.problem) ??
     engines[0]!;
-  const wanted = from?.task ?? checkpoint?.summary.task ?? '';
-  const task = engine.tasks.some((t) => t.name === wanted) ? wanted : (engine.tasks[0]?.name ?? '');
+  const wanted =
+    from?.task ??
+    (restored?.source === 'recorded' ? chosenTask : null) ??
+    restored?.task ??
+    checkpoint?.summary.task ??
+    '';
+  // Continuing or repeating a training must not silently switch to another task.
+  const task = engine.tasks.some((t) => t.name === wanted)
+    ? wanted
+    : from || checkpoint
+      ? ''
+      : (engine.tasks[0]?.name ?? '');
+  const previous: Partial<TrainSettings> | undefined =
+    from ?? (restored?.settings as Partial<TrainSettings> | undefined);
   return {
     engine: engine.id,
     task,
-    name: from?.name ?? (checkpoint ? `${checkpoint.summary.name} 接續` : ''),
-    num_envs: from?.num_envs ?? ENVIRONMENTS(task),
-    max_iterations: from?.max_iterations ?? ITERATIONS,
-    seed: from?.seed ?? 42,
-    save_interval: from?.save_interval ?? 250,
-    learning_rate: from?.learning_rate ?? '',
-    mass_kg: from?.mass_kg ?? '',
-    symmetry: from?.symmetry ?? false,
-    backlash: from?.backlash ?? false,
-    watch: from?.watch ?? true,
-    score: from?.score ?? true,
-    reward_weights: from?.reward_weights ?? {},
+    name: from?.name ?? (checkpoint ? `${checkpoint.summary.name.slice(0, 57)} 接續` : ''),
+    num_envs: previous?.num_envs ?? ENVIRONMENTS(task),
+    max_iterations: previous?.max_iterations ?? ITERATIONS,
+    seed: previous?.seed ?? 42,
+    save_interval: previous?.save_interval ?? 250,
+    learning_rate: previous?.learning_rate ?? '',
+    mass_kg: previous?.mass_kg ?? '',
+    symmetry: previous?.symmetry ?? false,
+    backlash: previous?.backlash ?? false,
+    watch: previous?.watch ?? true,
+    score: previous?.score ?? true,
+    reward_weights: previous?.reward_weights ?? {},
   };
 }
 
@@ -100,7 +119,15 @@ export function NewJobPage() {
   const engines = useEngines();
   const job = useJob(jobId, jobId > 0);
   const run = useRun(runId);
-  const waiting = (jobId > 0 && !job.data) || (runId !== null && !run.data);
+  const restored = useContinuation(runId);
+  const waiting =
+    (jobId > 0 && !job.data) || (runId !== null && (!run.data || !restored.data));
+  const originalTask =
+    job.data?.settings.task ??
+    (restored.data?.source === 'recorded' ? search.get('task') : null) ??
+    restored.data?.task ??
+    run.data?.summary.task ??
+    null;
 
   return (
     <Stack maw={860}>
@@ -108,7 +135,7 @@ export function NewJobPage() {
       <Loaded
         query={{
           data: waiting ? undefined : engines.data,
-          error: engines.error ?? job.error ?? run.error,
+          error: engines.error ?? job.error ?? run.error ?? restored.error,
         }}
       >
         {(all) => (
@@ -116,7 +143,9 @@ export function NewJobPage() {
             key={search.toString()}
             engines={all}
             startsNew={!job.data && runId === null}
-            initial={startValues(all, job.data?.settings, run.data)}
+            initial={startValues(all, job.data?.settings, run.data, restored.data, search.get('task'))}
+            originalTask={originalTask}
+            restored={runId !== null ? restored.data : undefined}
             checkpoint={
               runId !== null
                 ? { run_id: runId, file: search.get('checkpoint') ?? '' }
@@ -134,14 +163,17 @@ function JobForm(props: {
   initial: FormValues;
   startsNew: boolean;
   checkpoint: Schemas['CheckpointRef'] | null;
+  originalTask: string | null;
+  restored?: Schemas['Continuation'];
 }) {
-  const { engines, initial, startsNew, checkpoint } = props;
+  const { engines, initial, startsNew, checkpoint, originalTask, restored } = props;
   const navigate = useNavigate();
   const create = useCreateJob();
   const form = useForm<FormValues>({
     initialValues: initial,
     validate: {
       name: (value) => (value.trim() ? null : '請取一個名稱'),
+      task: (value) => (value ? null : '請選擇任務'),
       num_envs: required,
       max_iterations: required,
       seed: required,
@@ -169,7 +201,11 @@ function JobForm(props: {
   }, [walks, planned, values.max_iterations, setFieldValue]);
 
   const chooseTask = (task: string) =>
-    form.setValues({ task, num_envs: ENVIRONMENTS(task), reward_weights: {} });
+    form.setValues(
+      task === initial.task && !startsNew
+        ? { task, num_envs: initial.num_envs, reward_weights: initial.reward_weights }
+        : { task, num_envs: ENVIRONMENTS(task), reward_weights: {} },
+    );
 
   const submit = (changes: Partial<TrainSettings> = {}) =>
     form.onSubmit((v) => {
@@ -211,6 +247,25 @@ function JobForm(props: {
         {checkpoint && (
           <Alert title={`從 ${checkpoint.file} 接續`}>
             {checkpoint.run_id.split('~').at(-1)}。下面的訓練輪數是要再多練的輪數。
+            {restored?.source === 'job' && '已帶入原本訓練的設定，可以在開始前修改。'}
+            {restored?.source === 'recorded' && '已從這筆訓練保存的設定檔帶入可讀取的設定。'}
+          </Alert>
+        )}
+        {restored && restored.missing.length > 0 && (
+          <Alert color="yellow" title="部分設定沒有帶入">
+            讀不到或無法使用：{restored.missing.join('、')}。這些項目使用預設值，請在開始前確認。
+          </Alert>
+        )}
+        {!startsNew && !initial.task && (
+          <Alert color="yellow" title="請選擇任務">
+            {originalTask
+              ? `原本的任務 ${originalTask} 目前無法訓練，請選擇其他任務。`
+              : '這筆訓練沒有記錄是哪個任務，請選擇要訓練的任務。'}
+          </Alert>
+        )}
+        {checkpoint && originalTask && values.task && values.task !== originalTask && (
+          <Alert color="yellow" title="任務與原本的訓練不同">
+            原本的任務是 {originalTask}，現在會用 {values.task} 接續訓練。
           </Alert>
         )}
         <Section title="訓練什麼">
