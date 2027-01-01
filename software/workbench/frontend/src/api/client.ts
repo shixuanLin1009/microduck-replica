@@ -230,6 +230,10 @@ export function useOpenViewer() {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (body: ViewerSettings) => unwrap(client.POST('/api/viewer', { body })),
+    onSuccess: async (view) => {
+      await queries.cancelQueries({ queryKey: ['viewer'] });
+      queries.setQueryData(['viewer'], view);
+    },
     onSettled: () => queries.invalidateQueries({ queryKey: ['viewer'] }),
   });
 }
@@ -240,6 +244,11 @@ export function useCloseViewer() {
     mutationFn: async () => {
       const { error } = await client.POST('/api/viewer/close');
       if (error) throw new Error(errorMessage(error));
+    },
+    // An answer from before the view closed must not bring it back.
+    onSuccess: async () => {
+      await queries.cancelQueries({ queryKey: ['viewer'] });
+      queries.setQueryData(['viewer'], null);
     },
     onSettled: () => queries.invalidateQueries({ queryKey: ['viewer'] }),
   });
