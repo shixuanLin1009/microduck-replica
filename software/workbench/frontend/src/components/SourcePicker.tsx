@@ -11,13 +11,14 @@ export type Source =
   | { kind: 'code'; engine: EngineId; task: string };
 
 /** Chooses whose settings a page shows: the running training, the code on disk, or an earlier run.
- * The choice is in the address, so that a page can be linked to. */
-export function SourcePicker({ children }: { children: (source: Source) => ReactNode }) {
+ * The choice is in the address, so that a page can be linked to. Without `runs`, only the code is offered. */
+export function SourcePicker(props: { runs?: boolean; children: (source: Source) => ReactNode }) {
+  const { runs: withRuns = true, children } = props;
   const [search, setSearch] = useSearchParams();
   const engines = useEngines();
   const jobs = useJobs();
   const runs = useRuns();
-  const training = jobs.data?.find((job) => isActive(job) && job.run_id);
+  const training = withRuns ? jobs.data?.find((job) => isActive(job) && job.run_id) : undefined;
   const ready = engines.data && jobs.data;
   const usable = engines.data?.filter((engine) => !engine.problem) ?? [];
   const firstTask = usable[0] && `code:${usable[0].id}:${usable[0].tasks[0]?.name}`;
@@ -34,7 +35,7 @@ export function SourcePicker({ children }: { children: (source: Source) => React
     })),
     {
       group: '訓練紀錄',
-      items: (runs.data ?? [])
+      items: (withRuns ? (runs.data ?? []) : [])
         .filter((run) => run.id !== training?.run_id)
         .filter((run) => !run.hidden || `run:${run.id}` === chosen)
         .map((run) => ({

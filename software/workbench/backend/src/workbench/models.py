@@ -20,8 +20,6 @@ class ModelFile(BaseModel):
     id: str
     name: str
     folder: str
-    size_bytes: int
-    modified_at: float
 
 
 class Part(BaseModel):
@@ -31,7 +29,6 @@ class Part(BaseModel):
     plate: str | None
     copies: int
     size_mm: list[float]  # x, y, z
-    triangles: int
     # Only a closed surface has a volume.
     closed: bool
     volume_cm3: float | None
@@ -91,7 +88,6 @@ def _load(path: Path, _modified: float) -> list[tuple[Part, bytes]]:
             plate=plate,
             copies=len(transforms),
             size_mm=[round(float(v), 2) for v in mesh.extents],
-            triangles=len(mesh.faces),
             closed=closed,
             volume_cm3=round(abs(float(mesh.volume)) / 1000, 2) if closed else None,
         )
@@ -115,18 +111,17 @@ class ModelLibrary:
 
     @staticmethod
     def _describe(file_id: str, path: Path, folder: Path) -> ModelFile:
-        stat = path.stat()
         return ModelFile(
             id=file_id,
             name=path.name,
             folder=str(path.parent.relative_to(folder.parent)),
-            size_bytes=stat.st_size,
-            modified_at=stat.st_mtime,
         )
 
     def files(self) -> list[ModelFile]:
-        found = [self._describe(key, *paths) for key, paths in self._files().items()]
-        return sorted(found, key=lambda file: file.modified_at, reverse=True)
+        found = sorted(
+            self._files().items(), key=lambda item: item[1][0].stat().st_mtime, reverse=True
+        )
+        return [self._describe(key, *paths) for key, paths in found]
 
     def _parts(self, file_id: str) -> list[tuple[Part, bytes]]:
         path, _ = self._files()[file_id]

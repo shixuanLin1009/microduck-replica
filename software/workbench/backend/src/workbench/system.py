@@ -22,7 +22,6 @@ class Gpu(BaseModel):
 
 
 class GpuProcess(BaseModel):
-    pid: int
     name: str
     memory_mb: float | None
 
@@ -71,9 +70,9 @@ def read_system(config: Config) -> SystemStatus:
                     power_w=power,
                 )
             )
-        for pid, *name, memory in _query("--query-compute-apps=pid,process_name,used_memory"):
+        for *name, memory in _query("--query-compute-apps=process_name,used_memory"):
             short = ",".join(name).rsplit("/", 1)[-1]
-            processes.append(GpuProcess(pid=int(pid), name=short, memory_mb=_number(memory)))
+            processes.append(GpuProcess(name=short, memory_mb=_number(memory)))
     except (OSError, subprocess.SubprocessError, ValueError):
         error = "讀不到 NVIDIA GPU（nvidia-smi 沒有回應）"
     memory = psutil.virtual_memory()

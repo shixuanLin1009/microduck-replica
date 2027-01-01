@@ -99,7 +99,7 @@ export function EnvironmentView({ environment }: { environment: Environment }) {
           <MotorView environment={environment} />
         </Section>
       )}
-      <Missing environment={environment} />
+      {!environment.run_id && <Missing environment={environment} />}
     </Stack>
   );
 }
@@ -108,9 +108,9 @@ function Notes({ environment }: { environment: Environment }) {
   const { run_id, code, task, task_guessed } = environment;
   return (
     <>
-      <Text size="sm">
-        要改數值，請到每一項標示的檔案和行數。改完後從下一次訓練開始生效，不影響正在跑的訓練。
-      </Text>
+      {!run_id && (
+        <Text size="sm">要改數值，請到每一項標示的檔案和行數。從下一次訓練開始生效。</Text>
+      )}
       <OtherCheckout folder={environment.other_checkout} />
       {run_id && code === 'current' && (
         <Alert color="yellow" title="這筆訓練沒有保存當時的程式碼">
@@ -189,8 +189,8 @@ function Row({ setting, environment }: { setting: Setting; environment: Environm
         {place ? (
           <CodePlace place={place} />
         ) : (
-          <Text size="xs" c="dimmed">
-            程式碼裡沒有找到設定的位置，通常是框架的預設值
+          <Text size="xs" c="dimmed" title="程式碼裡沒有找到設定的位置，通常是框架的預設值">
+            沒有找到位置
           </Text>
         )}
       </div>
@@ -203,9 +203,6 @@ function Missing({ environment }: { environment: Environment }) {
   return (
     <Section title="這些不在模擬裡">
       <List size="sm" spacing={4}>
-        <List.Item>
-          <b>減速比 1:320：</b>沒有單獨的參數，效果已經算在馬達的扭矩、摩擦和慣量裡，不要再乘一次。
-        </List.Item>
         {!environment.backlash && (
           <List.Item>
             <b>齒輪背隙：</b>

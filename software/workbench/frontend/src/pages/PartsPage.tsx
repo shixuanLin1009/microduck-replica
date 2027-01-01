@@ -159,7 +159,7 @@ function PartPanel({ part, url }: { part: Part; url: string }) {
       }
     >
       <Text size="sm" c="dimmed" mb="xs">
-        {size(part)} mm・{part.triangles.toLocaleString('en-US')} 個三角形・
+        {size(part)} mm・
         {part.closed ? `體積 ${part.volume_cm3} cm³` : '表面沒有封閉，列印前要修補'}・格線每格 10 mm
       </Text>
       {geometry.data ? (

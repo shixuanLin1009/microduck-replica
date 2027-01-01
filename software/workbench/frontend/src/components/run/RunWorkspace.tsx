@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Group, Loader, Select, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Button, Group, Loader, Select, Text, Tooltip } from '@mantine/core';
 import { type HotkeyItem, useHotkeys, useMediaQuery, useWindowEvent } from '@mantine/hooks';
 import {
   IconAdjustments,
@@ -30,7 +30,7 @@ import {
 import { jointsOf } from '../../lib/anatomy';
 import { scoreMotion } from '../../lib/motion';
 import { Playback } from '../../lib/playback';
-import { taskCode, taskTitle, UNKNOWN, worldText } from '../../lib/runs';
+import { taskCode, taskTitle } from '../../lib/runs';
 import { isWalking, sortTests } from '../../lib/tests';
 import { formatTime } from '../../lib/time';
 import { FrameworkBadge, Loaded, PhysicsBadge, showError, SimulatorBadge } from '../common';
@@ -249,6 +249,7 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
         onLive={setLive}
         task={recording.task}
         trainable={recording.trainable}
+        training={training}
         phone={phone ?? false}
       />
       {live ? (
@@ -307,15 +308,12 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
         <div key={tab.id} className="run-panel-body">
           {/* The header of a phone has no room for it. */}
           {phone && tab.id !== 'settings' && (
-            <Stack gap={4} mb="sm">
-              <Text size="sm">任務：{taskTitle(summary)}</Text>
-              <Text size="sm">模擬環境：{worldText(summary.world) || UNKNOWN}</Text>
-              <Group gap="xs">
-                <FrameworkBadge engine={summary.engine} name={summary.name} />
-                <SimulatorBadge world={summary.world} />
-                <PhysicsBadge world={summary.world} />
-              </Group>
-            </Stack>
+            <Group gap="xs" mb="sm">
+              <Text size="sm">{taskTitle(summary)}</Text>
+              <FrameworkBadge engine={summary.engine} name={summary.name} />
+              <SimulatorBadge world={summary.world} />
+              <PhysicsBadge world={summary.world} />
+            </Group>
           )}
           {panels[tab.id]()}
         </div>
@@ -368,6 +366,7 @@ function HeaderBar(props: {
   onLive: (live: boolean) => void;
   task: string | null;
   trainable: boolean;
+  training: boolean;
   phone: boolean;
 }) {
   const { summary, checkpoints, checkpoint, scores, live, onLive, task, phone } = props;
@@ -386,12 +385,14 @@ function HeaderBar(props: {
   const startLive = () => {
     onLive(true);
     const current = viewer.data;
+    // The newest checkpoint of a training moves on by itself.
+    const follow = props.training && checkpoint === checkpoints[0];
     const same =
       current?.settings.checkpoint.run_id === summary.id &&
-      current.settings.checkpoint.file === checkpoint!.file;
+      (follow ? current.settings.follow : current.settings.checkpoint.file === checkpoint!.file);
     if (same && current.status !== 'failed') return; // someone has it open already
     open.mutate(
-      { checkpoint: { run_id: summary.id, file: checkpoint!.file }, task: task!, follow: false },
+      { checkpoint: { run_id: summary.id, file: checkpoint!.file }, task: task!, follow },
       { onError: showError('即時操控') },
     );
   };

@@ -92,7 +92,6 @@ class Timing(BaseModel):
     actions_per_second: float | None
     episode_s: float | None
     steps_per_iteration: int | None
-    environments: int | None
 
 
 class Recipe(BaseModel):
@@ -498,8 +497,6 @@ class Recipes:
 
         dt = _number(self._simulation_step(env))
         decimation = _number(env.get("decimation"))
-        scene = env.get("scene")
-        environments = scene.get("num_envs") if isinstance(scene, dict) else None
         return Recipe(
             engine=engine,
             task=task,
@@ -514,7 +511,6 @@ class Recipes:
                 actions_per_second=1 / (dt * decimation) if dt and decimation else None,
                 episode_s=_number(env.get("episode_length_s")),
                 steps_per_iteration=steps,
-                environments=environments if isinstance(environments, int) else None,
             ),
             agent=simplify(agent),
         )

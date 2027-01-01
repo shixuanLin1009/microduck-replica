@@ -28,11 +28,12 @@ def test_job_runs_and_its_results_can_be_read(client):
 
     [run] = client.get("/api/runs").json()
     assert run["id"] == job["run_id"]
-    assert (run["iteration"], run["iterations_planned"], run["checkpoints"]) == (6, 6, 2)
+    assert (run["iteration"], run["iterations_planned"]) == (6, 6)
 
     detail = client.get(f"/api/runs/{run['id']}").json()
     assert [c["iteration"] for c in detail["checkpoints"]] == [5, 0]
-    assert {r["name"]: r["scheduled"] for r in detail["rewards"]} == {
+    recipe = client.get(f"/api/runs/{run['id']}/recipe").json()
+    assert {r["name"]: bool(r["stages"]) for r in recipe["rewards"]} == {
         "track_lin_vel": False,
         "air_time": False,
         "action_rate_l2": True,
@@ -104,23 +105,6 @@ def test_continue_from_checkpoint(client, config):
     assert client.post("/api/jobs", json=settings(checkpoint=missing)).status_code == 422
     other = settings(engine="mjlab", task=MJLAB_TASK, checkpoint=checkpoint)
     assert client.post("/api/jobs", json=other).status_code == 422
-
-
-def test_reward_defaults_skip_runs_that_changed_them(client):
-    query = {"engine": "mjlab", "task": MJLAB_TASK}
-    assert client.get("/api/reward-defaults", params=query).json()["terms"] == []
-    mjlab = {"engine": "mjlab", "task": MJLAB_TASK}
-    plain = wait_for(client, create(client, **mjlab), "completed")
-    wait_for(client, create(client, **mjlab, reward_weights={"air_time": 9.0}), "completed")
-    defaults = client.get("/api/reward-defaults", params=query).json()
-    assert defaults["run_id"] == plain["run_id"]
-    assert {t["name"] for t in defaults["terms"]} == {
-        "track_lin_vel",
-        "air_time",
-        "action_rate_l2",
-        "head_bias",
-        "gone",
-    }
 
 
 def test_other_sites_are_refused(client):

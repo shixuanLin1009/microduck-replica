@@ -14,7 +14,7 @@ type Summary = Schemas['ScoreSummary'];
 type Column = DataTableColumn<Run> & { accessor: string; title: string };
 
 /** The page of a run tells these too. */
-const OFF_AT_FIRST = ['world', 'framework', 'simulator', 'physics'];
+const OFF_AT_FIRST = ['world', 'framework', 'simulator', 'physics', 'episode_length'];
 
 const scoreText = (summary: Summary | null | undefined) =>
   summary && summary.success_rate !== null
@@ -38,12 +38,9 @@ function runColumns(result: (id: string) => Summary | null | undefined): Column[
       accessor: 'task',
       title: '任務',
       render: (run) => (
-        <>
-          <Text size="sm">{taskTitle(run)}</Text>
-          <Text size="xs" c="dimmed" truncate maw={190} title={taskCode(run)}>
-            {taskCode(run)}
-          </Text>
-        </>
+        <Text size="sm" title={taskCode(run)}>
+          {taskTitle(run)}
+        </Text>
       ),
     },
     {
@@ -51,7 +48,7 @@ function runColumns(result: (id: string) => Summary | null | undefined): Column[
       title: '模擬環境',
       render: (run) =>
         worldText(run.world) ? (
-          <Anchor component={Link} to={`/environment?from=run:${run.id}`} size="sm">
+          <Anchor component={Link} to={`/runs/${run.id}?tab=settings`} size="sm">
             {worldParts(run.world).map((part) => (
               <Text key={part} size="sm">
                 {part}
