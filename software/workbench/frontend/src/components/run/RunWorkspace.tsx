@@ -284,6 +284,7 @@ export function RunWorkspace({ detail }: { detail: Schemas['RunDetail'] }) {
           onHover={setHovered}
           showCommand={tab.id === 'score' && isWalking(recording.task ?? 'Any-Velocity')}
           recording={checkpoint ? recording : null}
+          filmOf={[summary.name, `第${iteration}輪`]}
         />
       )}
       <nav className="run-rail" aria-label="這筆訓練的資料">

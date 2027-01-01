@@ -3,7 +3,7 @@
 // Set CHROMIUM to a browser binary, and SHOTS to a folder to keep screenshots.
 import { execFileSync, spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -62,6 +62,8 @@ const portal = resolve(import.meta.dirname, '../../../portal/portal.py');
 const menu = spawn(python, ['-I', portal, '--port', String(MENU), '--services', services], { stdio: 'inherit' });
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM,
+  // Without a UTF-8 locale, Chromium replaces Chinese file names of downloads.
+  env: { ...process.env, LC_ALL: 'C.UTF-8' },
   // The parts page needs WebGL, also on a machine without a GPU.
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
@@ -200,6 +202,21 @@ try {
   await page.getByText('2.4 / 3.9 秒，跌倒').waitFor();
   await page.getByRole('button', { name: '播放', exact: true }).click();
   await shot('score');
+  // The recording as a video file. A cancelled one is not saved.
+  const downloads = [];
+  page.on('download', (download) => downloads.push(download));
+  await page.getByRole('button', { name: '下載影片' }).click();
+  await page.getByRole('button', { name: '取消錄影' }).click();
+  await page.getByRole('button', { name: '下載影片' }).click();
+  await page.getByRole('button', { name: '取消錄影' }).waitFor();
+  await shot('filming');
+  await page.getByRole('button', { name: '下載影片' }).waitFor({ timeout: 60_000 });
+  await page.waitForTimeout(500);
+  assert.equal(downloads.length, 1);
+  const film = downloads[0];
+  assert.match(film.suggestedFilename(), /^slow_airtime_wb2_第\d+輪_從左邊推.*\.(mp4|webm)$/);
+  assert(statSync(await film.path()).size > 20_000, 'the video is empty');
+  if (process.env.SHOTS) copyFileSync(await film.path(), join(process.env.SHOTS, film.suggestedFilename()));
 
   // The framework is beside the name, also where another run is chosen.
   await page.locator('.header-slot').getByText('Isaac Lab', { exact: true }).waitFor();

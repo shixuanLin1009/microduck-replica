@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 import type { Motion } from '../api/client';
 import { FEET, type Hint, type Place, TRUNK } from './anatomy';
+import { Film } from './film';
 import { tilt } from './motion';
 import type { Playback } from './playback';
 
@@ -129,6 +130,7 @@ export class Stage {
   /** Heading at the start of the recording, so that each one starts with the same view. */
   private startYaw = 0;
   private last = performance.now();
+  private film: Film | null = null;
   private lastReading = '';
   private observer: ResizeObserver;
   private disposed = false;
@@ -188,6 +190,7 @@ export class Stage {
 
   dispose() {
     this.disposed = true;
+    this.film?.cancel();
     this.observer.disconnect();
     this.renderer.setAnimationLoop(null);
     this.orbit.dispose();
@@ -213,7 +216,42 @@ export class Stage {
     this.world.add(this.grid);
   }
 
+  /**
+   * A video of the whole recording, at the chosen speed and as the camera sees it. It leaves out
+   * what the panels cover. Null when it was cancelled.
+   */
+  async makeFilm(): Promise<Blob | null> {
+    const { playback } = this;
+    if (!playback || this.film) return null;
+    const { width, height } = this.freePart();
+    const film = new Film(width, height);
+    this.film = film;
+    playback.playOnce(() => film.finish());
+    try {
+      return await film.done;
+    } finally {
+      this.film = null;
+      playback.release();
+    }
+  }
+
+  cancelFilm() {
+    this.film?.cancel();
+  }
+
+  /** What the panels do not cover, in pixels of the canvas. */
+  private freePart() {
+    const ratio = this.renderer.getPixelRatio();
+    const left = this.insets.left * ratio;
+    return {
+      left,
+      width: Math.max(1, this.canvas.width - left),
+      height: Math.max(1, this.canvas.height - this.insets.bottom * ratio),
+    };
+  }
+
   setMotion(motion: Motion | null, playback: Playback | null) {
+    if (playback !== this.playback) this.film?.cancel();
     this.motion = motion;
     this.playback = playback;
     for (const thing of this.things) {
@@ -302,6 +340,10 @@ export class Stage {
     }
     this.orbit.update();
     this.renderer.render(this.scene, this.camera);
+    if (this.film) {
+      const { left, width, height } = this.freePart();
+      this.film.add(this.canvas, left, 0, width, height);
+    }
     this.placePins();
   }
 
