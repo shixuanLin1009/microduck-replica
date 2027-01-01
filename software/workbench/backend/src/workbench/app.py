@@ -2,7 +2,6 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit
@@ -31,7 +30,7 @@ from .models import ModelDetail, ModelError, ModelFile, ModelLibrary
 from .proxy import make_router
 from .recipe import Comparison, Recipe, Recipes
 from .robot import RobotModel
-from .runs import MetricSeries, RewardTerm, RunDetail, RunLibrary, RunSummary
+from .runs import MetricSeries, RunDetail, RunLibrary, RunSummary
 from .scores import Motion, Scorer, ScoreSettings, ScoreView
 from .snapshots import SnapshotStore, SnapshotView
 from .system import SystemStatus, read_system
@@ -55,15 +54,6 @@ class MenuView(BaseModel):
 
 class RunChange(BaseModel):
     hidden: bool
-
-
-class RewardDefaults(BaseModel):
-    """Reward weights of a task, read from the newest run that did not change them."""
-
-    run_id: str | None
-    run_name: str | None
-    run_started_at: datetime | None
-    terms: list[RewardTerm]
 
 
 def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
@@ -243,20 +233,6 @@ def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
     def run_changes(run_id: str, after: str | None = None) -> Comparison:
         """What changed from this run to another one, or to the code on disk now."""
         return recipes.compare(run_id, after, task_of(run_id))
-
-    @app.get("/api/reward-defaults")
-    def reward_defaults(engine: EngineId, task: str) -> RewardDefaults:
-        changed = {job.run_id for job in jobs.views() if job.settings.reward_weights}
-        for run in with_tasks(runs.summaries()):
-            matches = run.engine == engine and run.task == task and run.id not in changed
-            if matches and (terms := runs.rewards(run.id)):
-                return RewardDefaults(
-                    run_id=run.id,
-                    run_name=run.name,
-                    run_started_at=run.started_at,
-                    terms=terms,
-                )
-        return RewardDefaults(run_id=None, run_name=None, run_started_at=None, terms=[])
 
     @app.get("/api/viewer")
     def get_viewer() -> ViewerView | None:

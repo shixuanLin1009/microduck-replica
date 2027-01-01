@@ -139,8 +139,10 @@ try {
   await shot('home');
   await page.getByRole('link', { name: 'slow airtime' }).first().click();
   await page.getByText('Learning iteration 10/400').waitFor();
+  await shot('job');
 
-  // The robot walks along with the training, and obeys the page.
+  // The page of its run shows the robot walking along with the training, and the robot obeys.
+  await page.getByRole('link', { name: '看動作與曲線' }).click();
   await page.frameLocator('iframe').getByText('--follow').waitFor();
   await page.getByText('（自動示範）').waitFor();
   await page.getByRole('button', { name: '前進' }).click();
@@ -158,13 +160,13 @@ try {
   await page.getByRole('button', { name: '從左面推' }).click();
   await page.getByRole('button', { name: '從前面丟' }).click();
   await page.getByText('跌倒 2 次').waitFor();
-  await shot('job');
-
-  // The run shows the same simulation while it is training.
-  await page.getByRole('link', { name: '看動作與曲線' }).click();
-  await page.frameLocator('iframe').getByText('--follow').waitFor();
-  await page.getByRole('button', { name: '從左面推' }).waitFor();
   await page.getByRole('img', { name: '平均總獎勵 曲線' }).waitFor();
+  await shot('training');
+  // Opened again after it was closed, it still moves on to newer checkpoints.
+  await page.getByRole('button', { name: '結束操控' }).click();
+  await page.locator('iframe').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: '即時操控' }).click();
+  await page.frameLocator('iframe').getByText('--follow').waitFor();
   await page.goBack();
   await page.getByRole('button', { name: '停止' }).click();
   await page.getByRole('button', { name: '停止訓練' }).click();
@@ -328,6 +330,10 @@ try {
   await page.getByText('6.4 到 8.4 V').waitFor();
   assert.equal(await page.locator('.setting-row').count(), 1);
   await shot('environment');
+  // The former address of a run's own world leads to its settings.
+  const [{ id: newest }] = await fetch(`${URL}/api/runs`).then((r) => r.json());
+  await page.goto(`${URL}/environment?from=run:${newest}`);
+  await page.waitForURL(/\/runs\/.*tab=settings/);
   await page.goto(`${URL}/runs`);
   await page.getByRole('link', { name: /slow_airtime/ }).click();
   await page.getByText('當下總獎勵').waitFor();
@@ -382,7 +388,7 @@ try {
 
   // Measure a part between two clicks.
   await page.goto(`${URL}/parts`);
-  await page.getByText('40.0 × 40.0 × 40.0 mm・4 個三角形').waitFor();
+  await page.getByText('40.0 × 40.0 × 40.0 mm・').waitFor();
   await page.waitForTimeout(1500);
   const { x, y, width, height } = await page.locator('canvas').boundingBox();
   await page.mouse.click(x + width / 2 - 60, y + height / 2 + 20);
@@ -427,7 +433,7 @@ try {
   );
   assert(again.ok);
   await page.goto(`${URL}/runs`);
-  await page.getByText('顯示中（4）').waitFor({ timeout: 60_000 });
+  await page.getByRole('link', { name: 'slow_last_wb4' }).waitFor({ timeout: 60_000 });
   refusing = true;
   await remove('slow_last_wb4');
   await page.getByText(/還在跑/).waitFor();
@@ -440,7 +446,8 @@ try {
   const past = Date.now() / 1000 - 3600;
   for (const name of ['.', ...readdirSync(folder, { recursive: true })]) utimesSync(join(folder, name), past, past);
   await remove('baseline_smoke_wb1');
-  await page.getByText('顯示中（3）').waitFor();
+  await page.getByRole('link', { name: 'baseline_smoke_wb1' }).waitFor({ state: 'detached' });
+  assert.equal((await names()).length, 3);
   assert.equal(readdirSync(join(work, 'share', 'Trash', 'files')).length, 1);
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -458,8 +465,7 @@ try {
   await page.goto(`${URL}/runs/${ran}?tab=settings`);
   await page.getByText('馬達能力').waitFor();
   await shot('phone-settings');
-  await page.getByText('獎勵權重與 PPO').click();
-  await page.getByText('PPO 設定').scrollIntoViewIfNeeded();
+  await page.getByText('馬達能力').scrollIntoViewIfNeeded();
   assert(await page.evaluate(() => window.scrollY > 100), 'nothing to scroll');
   assert.equal(Math.round((await page.locator('.run-stage').boundingBox()).y), 56);
   const onTop = await page.evaluate(

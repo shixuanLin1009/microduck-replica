@@ -72,7 +72,6 @@ class RunSummary(BaseModel):
     iteration: int | None
     reward: float | None
     episode_length: float | None
-    checkpoints: int
     # Left out of the lists on the page. The files stay where they are.
     hidden: bool
 
@@ -80,14 +79,6 @@ class RunSummary(BaseModel):
 class Checkpoint(BaseModel):
     file: str
     iteration: int
-    size_bytes: int
-
-
-class RewardTerm(BaseModel):
-    name: str
-    weight: float
-    # A curriculum changes this weight during training, so a value set at the start is replaced.
-    scheduled: bool
 
 
 class RunDetail(BaseModel):
@@ -95,7 +86,6 @@ class RunDetail(BaseModel):
     path: str
     checkpoints: list[Checkpoint]
     tags: list[str]
-    rewards: list[RewardTerm]
     agent_config: str
 
 
@@ -114,21 +104,6 @@ def _short(value: float) -> float | None:
     return float(f"{value:.6g}") if math.isfinite(value) else None
 
 
-def reward_terms(env: dict) -> list[RewardTerm]:
-    scheduled = set()
-    for term in (env.get("curriculum") or {}).values():
-        params = (term or {}).get("params") or {}
-        if match := re.fullmatch(r"rewards\.(\w+)\.weight", str(params.get("address"))):
-            scheduled.add(match[1])  # Isaac Lab
-        if "weight_stages" in params:
-            scheduled.add(params.get("reward_name"))  # mjlab
-    return [
-        RewardTerm(name=name, weight=term["weight"], scheduled=name in scheduled)
-        for name, term in (env.get("rewards") or {}).items()
-        if isinstance(term, dict) and isinstance(term.get("weight"), (int, float))
-    ]
-
-
 def _write(path: Path, text: str) -> None:
     """Replaces the file in one step, so that a crash cannot leave half of it."""
     temporary = path.with_suffix(".tmp")
@@ -137,10 +112,9 @@ def _write(path: Path, text: str) -> None:
 
 
 @lru_cache(maxsize=64)
-def _settings(engine: EngineId, path: Path, _modified: float) -> tuple[list[RewardTerm], World]:
+def _world(engine: EngineId, path: Path, _modified: float) -> World:
     """Settings files do not change, but are long and slow to read."""
-    env = read_yaml(path)
-    return reward_terms(env), describe_world(engine, env)
+    return describe_world(engine, read_yaml(path))
 
 
 def recorded_task(run: Path) -> str | None:
@@ -275,7 +249,7 @@ class RunLibrary:
     def detail(self, run_id: str) -> RunDetail:
         path = self.path(run_id)
         checkpoints = [
-            Checkpoint(file=p.name, iteration=int(m[1]), size_bytes=p.stat().st_size)
+            Checkpoint(file=p.name, iteration=int(m[1]))
             for p in path.glob("model_*.pt")
             if (m := _CHECKPOINT.fullmatch(p.name))
         ]
@@ -285,20 +259,16 @@ class RunLibrary:
             path=str(path),
             checkpoints=sorted(checkpoints, key=lambda c: c.iteration, reverse=True),
             tags=self._scalars.tags(path),
-            rewards=self.rewards(run_id),
             agent_config=agent.read_text(encoding="utf-8") if agent.is_file() else "",
         )
 
-    def rewards(self, run_id: str) -> list[RewardTerm]:
-        return self._settings(run_id.split("~")[0], self.path(run_id))[0]
-
     @staticmethod
-    def _settings(engine: EngineId, folder: Path) -> tuple[list[RewardTerm], World]:
+    def _world(engine: EngineId, folder: Path) -> World:
         path = folder / "params" / "env.yaml"
         try:
-            return _settings(engine, path, path.stat().st_mtime)
+            return _world(engine, path, path.stat().st_mtime)
         except OSError:
-            return [], World()
+            return World()
 
     def metrics(self, run_id: str, tags: list[str], max_points: int) -> list[MetricSeries]:
         scalars = self._scalars.load(self.path(run_id), tags)
@@ -342,7 +312,6 @@ class RunLibrary:
             if folder
             else None,
             updated_at=datetime.fromtimestamp(updated).astimezone(),
-            checkpoints=len(list(path.glob("model_*.pt"))),
             hidden=run_id in self._hidden,
             **facts,
         )
@@ -358,7 +327,7 @@ class RunLibrary:
         steps = [s.steps[-1] for t in step_tags if (s := scalars.get(t))]
         return {
             "task": recorded_task(path),
-            "world": self._settings(engine, path)[1].model_dump(),
+            "world": self._world(engine, path).model_dump(),
             "iterations_planned": planned if isinstance(planned, int) else None,
             "iteration": max(steps) + 1 if steps else None,
             "reward": last(REWARD_TAGS),

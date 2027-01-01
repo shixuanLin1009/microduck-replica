@@ -9,7 +9,7 @@ export type Motor = Schemas['Motor'];
 export type GroupId = Schemas['SettingGroup']['id'];
 
 export const GROUPS: Record<GroupId, [title: string, note: string]> = {
-  motor: ['馬達（Actuator）', '舵機怎麼把角度誤差變成扭矩。數值都是減速後、在舵機輸出軸上的值，已經包含 1:320 減速器。'],
+  motor: ['馬達（Actuator）', '舵機怎麼把角度誤差變成扭矩。數值都是減速後、在舵機輸出軸上的值，已經包含 1:320 減速器，不要再乘一次。'],
   joint_friction: ['關節與減速器摩擦（Friction）', 'BAM 模型用這些係數，在每個物理步算出每顆舵機的摩擦。'],
   supply: ['供電與指令延遲（Supply and latency）', '電池電壓決定舵機的力量和速度；延遲是指令送到舵機前的等待。'],
   sensors: ['感測器誤差（Sensor noise and latency）', '策略看到的觀測會加上這些誤差，和真實的 IMU、編碼器一樣不完美。'],

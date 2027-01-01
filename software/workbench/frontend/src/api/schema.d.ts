@@ -314,23 +314,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/reward-defaults": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Reward Defaults */
-        get: operations["reward_defaults_api_reward_defaults_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/viewer": {
         parameters: {
             query?: never;
@@ -549,8 +532,6 @@ export interface components {
             file: string;
             /** Iteration */
             iteration: number;
-            /** Size Bytes */
-            size_bytes: number;
         };
         /** CheckpointRef */
         CheckpointRef: {
@@ -714,8 +695,6 @@ export interface components {
         };
         /** GpuProcess */
         GpuProcess: {
-            /** Pid */
-            pid: number;
             /** Name */
             name: string;
             /** Memory Mb */
@@ -792,10 +771,6 @@ export interface components {
             name: string;
             /** Folder */
             folder: string;
-            /** Size Bytes */
-            size_bytes: number;
-            /** Modified At */
-            modified_at: number;
         };
         /**
          * Motion
@@ -866,8 +841,6 @@ export interface components {
             copies: number;
             /** Size Mm */
             size_mm: number[];
-            /** Triangles */
-            triangles: number;
             /** Closed */
             closed: boolean;
             /** Volume Cm3 */
@@ -963,29 +936,6 @@ export interface components {
              */
             type: "reset";
         };
-        /**
-         * RewardDefaults
-         * @description Reward weights of a task, read from the newest run that did not change them.
-         */
-        RewardDefaults: {
-            /** Run Id */
-            run_id: string | null;
-            /** Run Name */
-            run_name: string | null;
-            /** Run Started At */
-            run_started_at: string | null;
-            /** Terms */
-            terms: components["schemas"]["RewardTerm"][];
-        };
-        /** RewardTerm */
-        RewardTerm: {
-            /** Name */
-            name: string;
-            /** Weight */
-            weight: number;
-            /** Scheduled */
-            scheduled: boolean;
-        };
         /** RewardTermInfo */
         RewardTermInfo: {
             /** Name */
@@ -1062,8 +1012,6 @@ export interface components {
             checkpoints: components["schemas"]["Checkpoint"][];
             /** Tags */
             tags: string[];
-            /** Rewards */
-            rewards: components["schemas"]["RewardTerm"][];
             /** Agent Config */
             agent_config: string;
         };
@@ -1104,8 +1052,6 @@ export interface components {
             reward: number | null;
             /** Episode Length */
             episode_length: number | null;
-            /** Checkpoints */
-            checkpoints: number;
             /** Hidden */
             hidden: boolean;
         };
@@ -1418,8 +1364,6 @@ export interface components {
             episode_s: number | null;
             /** Steps Per Iteration */
             steps_per_iteration: number | null;
-            /** Environments */
-            environments: number | null;
         };
         /** TrainSettings */
         TrainSettings: {
@@ -2159,38 +2103,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Comparison"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    reward_defaults_api_reward_defaults_get: {
-        parameters: {
-            query: {
-                engine: "isaaclab" | "mjlab";
-                task: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RewardDefaults"];
                 };
             };
             /** @description Validation Error */

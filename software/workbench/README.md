@@ -4,7 +4,7 @@ A web page for training and 3D work on your own PC. It never talks to a robot or
 
 - **Train:** start, queue and stop Isaac Lab and mjlab runs, watch curves and logs, compare runs, and continue from a checkpoint. Runs started from a terminal are listed too.
 - **See a run:** click a run to see its robot walk in 3D, with tests, curves, training logic, code and settings beside it. Rewards and penalties are pinned to the part of the robot they measure, with the reward of each moment.
-- **Steer:** **即時操控** opens the simulation of a checkpoint, and a training shows its newest one. For Isaac Lab runs you can tell the robot where to walk, push it and throw balls at it. A run of another skill repeats its skill instead.
+- **Steer:** **即時操控** opens the simulation of a checkpoint, and the run page of a training shows its newest one. For Isaac Lab runs you can tell the robot where to walk, push it and throw balls at it. A run of another skill repeats its skill instead.
 - **Test:** every finished training is tested: does it follow walking commands, and does it stay up when pushed. Skills such as the hop or the kick have a test of their own. Click a test to play what happened.
 - **Understand:** the 訓練邏輯 page lists every reward and penalty of the running training or of the code on disk, with its real share of the score, its function, and the file and line where you change it.
 - **Simulated world:** the 模擬環境 page lists every parameter of the simulation (motor, friction, voltage, delays, sensor noise, mass, contact, terrain, pushes, physics solver), what each one means, and the file and line where you change it. It also compares the torque of the known motor fits with the data sheet.
@@ -25,7 +25,7 @@ cp workbench.example.toml workbench.toml   # then check the folders in it
 
 Open <http://127.0.0.1:8200>. The first start downloads packages and builds the page.
 
-Try **先試跑** first: it runs 64 environments for 5 iterations with the settings in the form. For a task that has never been trained, this also fills the reward table, because the weights shown there are read from the newest run of that task.
+Try **先試跑** first: it runs 64 environments for 5 iterations with the settings in the form.
 
 ## What to know before a long run
 
@@ -73,7 +73,7 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
 
 ## The simulated world
 
-- The 模擬環境 page only shows values; you change them in the code, and the next training uses them. It reads the code on disk or the settings of one run, the same way as the 訓練邏輯 page.
+- The 模擬環境 page only shows values; you change them in the code, and the next training uses them. It reads the code on disk. The simulated world of one run is under 設定 on the page of that run.
 - The motor's numbers are at the output shaft, so the 1:320 gearbox is already in them. Do not add it again.
 - The torque lines are calculated from each motor fit at the chosen voltage and its duty limit, before friction. The data sheet gives only stall torque and no-load speed at 7.4 V, so its line is a straight one between the two.
 - A place in the code is shown only when the code there gives exactly the value on the page. Values that come from the engine's own defaults have no place.
@@ -81,9 +81,9 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
 
 ### Which run used what
 
-The page of a run shows this at the top and under 設定, where the whole simulated world of that run is listed too. 訓練紀錄 shows the task; the other columns can be switched on with 欄位, and the filter searches all of them. It is read from the run's own `params/env.yaml` by `backend/src/workbench/world.py`; anything the settings do not tell is shown as 未記錄 or –.
+The page of a run shows this at the top and under 設定, where the whole simulated world of that run is listed too. 訓練紀錄 shows the task; the other columns, and the episode length, can be switched on with 欄位. The filter searches all of them. It is read from the run's own `params/env.yaml` by `backend/src/workbench/world.py`; anything the settings do not tell is shown as 未記錄 or –.
 
-- 任務: a plain name, with the name in the program below it. mjlab does not record its task, so its experiment folder is shown instead.
+- 任務: a plain name. In the list, point at it to see the name in the program. mjlab does not record its task, so its experiment folder is shown instead.
 - 模擬環境: whose measurements the motor uses (told by its torque constant and resistance, or by the parameter file), the terrain, and gear play when it is on.
 - 訓練框架 (Isaac Lab, mjlab), 模擬軟體 (Newton, MuJoCo, Isaac Sim) and 物理引擎 (MuJoCo Warp, PhysX). Isaac Lab is not Isaac Sim: it can run on Newton without it, as the runs listed so far do.
 

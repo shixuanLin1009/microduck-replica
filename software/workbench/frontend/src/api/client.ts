@@ -81,14 +81,6 @@ export const fetchMetrics = (id: string, tags: string[]) =>
     }),
   );
 
-export const useRewardDefaults = (engine: EngineId, task: string) =>
-  useQuery({
-    queryKey: ['reward-defaults', engine, task],
-    queryFn: () =>
-      unwrap(client.GET('/api/reward-defaults', { params: { query: { engine, task } } })),
-    enabled: Boolean(task),
-  });
-
 export function useCurrentRecipe(engine: EngineId, task: string | null) {
   const { data: engines } = useEngines();
   // A skill may only exist in another checkout, whose settings cannot be read from here.

@@ -28,12 +28,10 @@ import {
   useCurrentRecipe,
   useEngines,
   useJob,
-  useRewardDefaults,
   useRun,
 } from '../api/client';
-import { Loaded, Section } from '../components/common';
+import { Loaded, ReadingCode, Section } from '../components/common';
 import { taskLabel } from '../lib/runs';
-import { formatTime } from '../lib/time';
 
 type Engine = Schemas['EngineInfo'];
 /** Mantine number fields hold text while they are empty or half typed, such as "-". */
@@ -388,23 +386,23 @@ function RewardTable(props: {
   onChange: (next: Record<string, Field>) => void;
 }) {
   const { edited, onChange } = props;
-  const query = useRewardDefaults(props.engine, props.task);
-  const { data: recipe, isLoading: reading } = useCurrentRecipe(props.engine, props.task || null);
-  const inCode = recipe?.rewards.map(({ name, weight, stages }) => ({ name, weight, scheduled: stages.length > 0 }));
+  const query = useCurrentRecipe(props.engine, props.task || null);
+  if (query.isLoading) return <ReadingCode />;
+  if (!query.data && !query.error) {
+    return (
+      <Text size="sm" c="dimmed">
+        讀不到這個任務目前的權重。
+      </Text>
+    );
+  }
   return (
     <Loaded query={query}>
-      {({ terms: recorded, run_name, run_started_at }) => {
-        const terms = inCode ?? recorded;
-        return terms.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {reading ? '正在讀取程式碼裡的權重。' : '讀不到這個任務目前的權重。'}
-          </Text>
-        ) : (
+      {({ rewards }) => {
+        const terms = rewards.map(({ name, weight, stages }) => ({ name, weight, scheduled: stages.length > 0 }));
+        return (
           <>
             <Text size="sm" c="dimmed" mb="xs">
-              {inCode
-                ? '參考值是目前程式碼裡的權重。只有你改動的項目會送出。'
-                : `參考值來自 ${formatTime(run_started_at)} 的「${run_name}」。如果之後改過程式，實際預設值可能不同；只有你改動的項目會送出。`}
+              目前程式碼裡的權重。只有你改動的項目會送出。
             </Text>
             <Table>
               <Table.Tbody>

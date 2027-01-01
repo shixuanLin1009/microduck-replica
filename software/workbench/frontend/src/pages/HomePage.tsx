@@ -1,4 +1,4 @@
-import { Anchor, Button, Group, Stack, Text } from '@mantine/core';
+import { Anchor, Group, Stack, Text } from '@mantine/core';
 import { Link } from 'react-router';
 
 import { isActive, type Job, useJobs, useRuns } from '../api/client';
@@ -37,6 +37,7 @@ export function HomePage() {
   const jobs = useJobs();
   const runs = useRuns();
   const shown = useRunColumns();
+  const training = jobs.data?.find(isActive)?.run_id;
   return (
     <Stack>
       <SystemPanel />
@@ -44,7 +45,11 @@ export function HomePage() {
         {(all) => {
           const active = all.find(isActive);
           const queued = all.filter((job) => job.status === 'queued').reverse();
-          const finished = all.filter((job) => !isActive(job) && job.status !== 'queued');
+          // The others are in the list of runs below.
+          const broken = all
+            .filter((job) => !isActive(job) && job.status !== 'queued')
+            .slice(0, 5)
+            .filter((job) => job.status === 'failed' || !job.run_id);
           return (
             <>
               <Section title="目前的訓練" right={active && <StopButton job={active} />}>
@@ -60,12 +65,7 @@ export function HomePage() {
                     <JobProgress job={active} />
                   </Stack>
                 ) : (
-                  <Group justify="space-between">
-                    <Text c="dimmed">沒有從這裡啟動的訓練正在執行。</Text>
-                    <Button component={Link} to="/new" variant="light">
-                      新增訓練
-                    </Button>
-                  </Group>
+                  <Text c="dimmed">沒有從這裡啟動的訓練正在執行。</Text>
                 )}
               </Section>
               {queued.length > 0 && (
@@ -77,10 +77,10 @@ export function HomePage() {
                   </Stack>
                 </Section>
               )}
-              {finished.length > 0 && (
-                <Section title="最近結束的工作">
+              {broken.length > 0 && (
+                <Section title="失敗或沒有產生紀錄的工作">
                   <Stack gap="sm">
-                    {finished.slice(0, 5).map((job) => (
+                    {broken.map((job) => (
                       <JobRow key={job.id} job={job} />
                     ))}
                   </Stack>
@@ -98,7 +98,11 @@ export function HomePage() {
           </Anchor>
         }
       >
-        <Loaded query={runs}>{(all) => <RunTable runs={all.filter((run) => !run.hidden).slice(0, 5)} shown={shown} />}</Loaded>
+        <Loaded query={runs}>
+          {(all) => (
+            <RunTable runs={all.filter((run) => !run.hidden && run.id !== training).slice(0, 5)} shown={shown} />
+          )}
+        </Loaded>
       </Section>
     </Stack>
   );

@@ -15,9 +15,6 @@ export function RunsPage() {
   return (
     <Stack>
       <Title order={3}>訓練紀錄</Title>
-      <Text size="sm" c="dimmed">
-        包含在終端機啟動的訓練。點欄位標題可以排序。勾選後可以比較、隱藏或刪除。
-      </Text>
       <Loaded query={runs}>{(all) => <Runs all={all} shown={shown} />}</Loaded>
     </Stack>
   );
@@ -49,59 +46,68 @@ function Runs({ all, shown }: { all: Run[]; shown: RunColumns }) {
           onChange={(event) => setFilter(event.currentTarget.value)}
           style={{ flex: 1, minWidth: 220, maxWidth: 360 }}
         />
-        <SegmentedControl
-          aria-label="顯示哪些"
-          data={[
-            { value: 'shown', label: `顯示中（${all.length - count}）` },
-            { value: 'hidden', label: `已隱藏（${count}）` },
-          ]}
-          value={hidden ? 'hidden' : 'shown'}
-          onChange={(value) => {
-            setHidden(value === 'hidden');
-            setTicked([]);
-          }}
-        />
+        {(count > 0 || hidden) && (
+          <SegmentedControl
+            aria-label="顯示哪些"
+            data={[
+              { value: 'shown', label: `顯示中（${all.length - count}）` },
+              { value: 'hidden', label: `已隱藏（${count}）` },
+            ]}
+            value={hidden ? 'hidden' : 'shown'}
+            onChange={(value) => {
+              setHidden(value === 'hidden');
+              setTicked([]);
+            }}
+          />
+        )}
         <Columns shown={shown} />
       </Group>
+      {/* Always as high, so that the table stays in place when a run is ticked. */}
       <Group gap="xs" mih={36}>
-        <Text size="sm" c="dimmed">
-          已勾選 {ids.length} 筆
-        </Text>
-        {comparable ? (
-          <Button
-            component={Link}
-            to={`/compare?${new URLSearchParams(ids.map((id) => ['run', id]))}`}
-            size="xs"
-          >
-            比較 {ids.length} 筆
-          </Button>
+        {ids.length === 0 ? (
+          <Text size="sm" c="dimmed">
+            勾選後可以比較、{hidden ? '恢復' : '隱藏'}或刪除。
+          </Text>
         ) : (
-          <Button size="xs" disabled title={`勾選 2 到 ${MAX_SERIES} 筆可以比較曲線`}>
-            比較
-          </Button>
+          <>
+            <Text size="sm" c="dimmed">
+              已勾選 {ids.length} 筆
+            </Text>
+            {comparable ? (
+              <Button
+                component={Link}
+                to={`/compare?${new URLSearchParams(ids.map((id) => ['run', id]))}`}
+                size="xs"
+              >
+                比較 {ids.length} 筆
+              </Button>
+            ) : (
+              <Button size="xs" disabled title={`勾選 2 到 ${MAX_SERIES} 筆可以比較曲線`}>
+                比較
+              </Button>
+            )}
+            <Button
+              size="xs"
+              variant="default"
+              loading={hide.isPending}
+              leftSection={hidden ? <IconEye size={16} /> : <IconEyeOff size={16} />}
+              onClick={() =>
+                hide.mutate({ ids, hidden: !hidden }, { onError: showError('隱藏'), onSettled: () => setTicked([]) })
+              }
+            >
+              {hidden ? '恢復顯示' : '隱藏'}
+            </Button>
+            <Button
+              size="xs"
+              variant="light"
+              color="red"
+              leftSection={<IconTrash size={16} />}
+              onClick={() => setDeleting(chosen)}
+            >
+              刪除
+            </Button>
+          </>
         )}
-        <Button
-          size="xs"
-          variant="default"
-          disabled={ids.length === 0}
-          loading={hide.isPending}
-          leftSection={hidden ? <IconEye size={16} /> : <IconEyeOff size={16} />}
-          onClick={() =>
-            hide.mutate({ ids, hidden: !hidden }, { onError: showError('隱藏'), onSettled: () => setTicked([]) })
-          }
-        >
-          {hidden ? '恢復顯示' : '隱藏'}
-        </Button>
-        <Button
-          size="xs"
-          variant="light"
-          color="red"
-          disabled={ids.length === 0}
-          leftSection={<IconTrash size={16} />}
-          onClick={() => setDeleting(chosen)}
-        >
-          刪除
-        </Button>
       </Group>
       <RunTable
         runs={listed}

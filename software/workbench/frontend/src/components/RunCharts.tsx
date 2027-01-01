@@ -69,6 +69,8 @@ export function RunCharts(props: {
     return byTag;
   }, [metrics.data, runs, smoothing]);
 
+  const mixed = new Set(runs.map((run) => engineOf(run.id))).size > 1;
+
   if (!group) return <Text c="dimmed">還沒有曲線資料，第一輪訓練結束後就會出現。</Text>;
 
   return (
@@ -106,7 +108,7 @@ export function RunCharts(props: {
                 aria-hidden
               />
               <Text size="sm">{run.name}</Text>
-              <FrameworkBadge engine={engineOf(run.id)} name={run.name} />
+              {mixed && <FrameworkBadge engine={engineOf(run.id)} name={run.name} />}
             </Group>
           ))}
         </Group>
@@ -137,6 +139,8 @@ export function RunCharts(props: {
           </SimpleGrid>
         )}
       </Loaded>
+      {/* The chart of a single run already shows its last value. */}
+      {runs.length > 1 && (
         <Table.ScrollContainer minWidth={300}>
           <Table>
             <Table.Caption>最後的數值（套用目前的平滑程度）</Table.Caption>
@@ -167,6 +171,7 @@ export function RunCharts(props: {
             </Table.Tbody>
           </Table>
         </Table.ScrollContainer>
+      )}
     </Stack>
   );
 }
