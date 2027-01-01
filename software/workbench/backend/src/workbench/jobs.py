@@ -20,7 +20,7 @@ from .engines import (
     engine_problem,
     run_name,
 )
-from .launcher import ANSI, Launcher, write_spec
+from .launcher import ANSI, Launcher, LaunchPending, has_launch, recover_launch, write_spec
 from .runs import RunLibrary
 from .scores import Scorer, ScoreSettings
 from .snapshots import SnapshotStore
@@ -156,9 +156,27 @@ class JobQueue:
                 return
             job = session.exec(select(Job).where(Job.status == "queued").order_by(Job.id)).first()
             if job:
-                self._launch(job)
+                if has_launch(self._dir(job.id)):
+                    self._recover(job)
+                else:
+                    self._launch(job)
                 session.add(job)
                 session.commit()
+
+    def _recover(self, job: Job) -> None:
+        """Take over a launch that was interrupted. Do not start the job a second time."""
+        try:
+            handle = recover_launch(self._dir(job.id))
+        except LaunchPending as error:
+            log.warning("Job %s: %s", job.id, error)
+            job.error = str(error)
+            return
+        job.error = None
+        if handle:
+            job.handle, job.status = handle, "running"
+        else:
+            job.status, job.ended_at = "failed", _now()
+            job.error = "啟動中斷，沒有找到這次訓練的程序，因此沒有重新啟動"
 
     def _watch(self, job: Job) -> None:
         settings = TrainSettings.model_validate_json(job.settings)
@@ -239,6 +257,10 @@ class JobQueue:
             write_spec(folder, argv, setup.root, extra_env)
             job.handle = self._launcher.start(str(job.id), folder)
             job.status = "running"
+        except LaunchPending as error:
+            # Keep it queued and only look for the existing launch on the next tick.
+            log.warning("Job %s: %s", job.id, error)
+            job.error = str(error)
         except (OSError, SettingsError) as error:
             job.status, job.error, job.ended_at = "failed", str(error), _now()
 
@@ -302,6 +324,10 @@ class JobQueue:
             job = session.get(Job, job_id)
             if job is None:
                 raise KeyError(job_id)
+            if job.status == "queued" and has_launch(self._dir(job_id)):
+                self._recover(job)
+                if job.status == "queued":
+                    raise SettingsError("還無法確認訓練是否已啟動，請稍後再停止")
             if job.status == "queued":
                 job.status, job.ended_at = "stopped", _now()
             elif job.status == "running":

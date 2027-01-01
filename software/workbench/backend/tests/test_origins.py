@@ -230,8 +230,9 @@ def score(client, config, run_id, task) -> tuple[dict, str]:
     while (found := client.get("/api/scores").json()[0])["status"] in ("queued", "running"):
         assert time.monotonic() < deadline
         time.sleep(0.1)
-    log = config.server.state_dir / "scores" / run_id / "model_5" / "output.log"
-    return found, log.read_text()
+    folder = config.server.state_dir / "scores" / run_id / "model_5"
+    attempt = json.loads((folder / "state.json").read_text())["attempt"]
+    return found, (folder / attempt / "output.log").read_text()
 
 
 def test_skill_is_tested_with_the_code_of_its_checkout(config, checkouts, client):
