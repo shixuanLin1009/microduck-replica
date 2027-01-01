@@ -48,6 +48,13 @@ export function ScoreList(props: {
             : '評估會測試走路和被推的反應，並錄下動作，通常不到一分鐘。'}
         </Text>
       )}
+      {score?.previous_result && (
+        <Text size="sm" c="dimmed">
+          {score.status === 'failed'
+            ? '這次評估沒有成功，下面仍顯示上一次成功的評估結果與動作。'
+            : '新的評估成功後才會替換，下面仍顯示上一次成功的評估結果與動作。'}
+        </Text>
+      )}
       {score?.result?.skill && (
         <SkillResults {...props} skill={score.result.skill} motions={score.motions} />
       )}
@@ -66,7 +73,7 @@ export function ScoreList(props: {
       )}
       {score?.result?.skill && (
         <Text size="xs" c="dimmed">
-          {formatTime(score.created_at)} 評估，{score.result.robots_per_test} 隻機器人各做一次，
+          {formatTime(score.result_created_at ?? score.created_at)} 評估，{score.result.robots_per_test} 隻機器人各做一次，
           {score.result.seconds} 秒，在訓練用的環境裡，但不會推它。百分比是機器人的比例，其他數字是中位數。
           {score.result.skill.note || (score.result.skill.things.includes('plate') && PLATE)}
           這是模擬，不代表真機。
@@ -74,7 +81,7 @@ export function ScoreList(props: {
       )}
       {score?.result && !score.result.skill && (
         <Text size="xs" c="dimmed">
-          {formatTime(score.created_at)} 評估，每項 {score.result.robots_per_test} 隻、
+          {formatTime(score.result_created_at ?? score.created_at)} 評估，每項 {score.result.robots_per_test} 隻、
           {score.result.seconds} 秒。播放的是其中表現最差的一隻。同一個檢查點重測，
           被推的結果也會有些不同。這是模擬，不代表真機。
         </Text>

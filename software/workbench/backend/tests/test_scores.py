@@ -37,11 +37,15 @@ def test_finished_training_is_tested(client, config):
     assert client.get(f"{url}/unknown").status_code == 404
     assert client.get(f"/api/scores/{run_id}/state.json/motions/stand").status_code == 422
 
-    # The same checkpoint again replaces the result.
+    # The same checkpoint again keeps the earlier result until the new one succeeds.
     again = client.post("/api/scores", json=score["settings"])
-    assert again.status_code == 201 and again.json()["result"] is None
-    assert client.get(f"{url}/stand").status_code == 404
-    wait_score(client, "completed")
+    assert again.status_code == 201 and again.json()["result"] == score["result"]
+    assert again.json()["previous_result"] is True
+    assert client.get(f"{url}/stand").status_code == 200
+    deadline = time.monotonic() + 15
+    while wait_score(client, "completed")["previous_result"]:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
     assert len(client.get("/api/scores").json()) == 1
 
 
