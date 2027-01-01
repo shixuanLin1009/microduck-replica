@@ -110,6 +110,7 @@ try {
   await page.waitForURL(/\/jobs\/2$/);
   const [job] = await fetch(`${URL}/api/jobs`).then((r) => r.json());
   assert.deepEqual(job.settings.reward_weights, { air_time: 1.5 });
+  assert.match(job.settings.experiment, /^\d{4}-\d\d-\d\d_velocity$/);
 
   // A skill can be chosen by the name that its package gives it.
   await page.goto(`${URL}/new`);
@@ -120,9 +121,16 @@ try {
   await page.getByRole('button', { name: '更多設定' }).click();
   assert.equal(await page.getByLabel('左右對稱訓練').count(), 0);
   await shot('new-skill');
+  // The name follows the skill until somebody changes it, and a name that no folder can have is refused.
+  assert.match(await page.getByRole('combobox', { name: '實驗' }).inputValue(), /_hop$/);
+  await page.getByRole('combobox', { name: '實驗' }).fill('腳踝');
+  await page.getByLabel('名稱').fill('refused');
+  await page.getByRole('button', { name: '開始訓練' }).click();
+  await page.getByText('只能用英文、數字和').waitFor();
 
   // A second one waits its turn.
   await page.goto(`${URL}/new?job=2`);
+  await page.getByText('放進已有的實驗').waitFor();
   await page.getByLabel('名稱').fill('slow next');
   await page.getByRole('button', { name: '開始訓練' }).click();
   await page.waitForURL(/\/jobs\/3$/);

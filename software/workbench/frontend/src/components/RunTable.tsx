@@ -34,6 +34,7 @@ function runColumns(result: (id: string) => Summary | null | undefined): Column[
         </Anchor>
       ),
     },
+    { accessor: 'experiment', title: '實驗', render: (run) => <Text size="sm">{run.experiment}</Text> },
     {
       accessor: 'task',
       title: '任務',

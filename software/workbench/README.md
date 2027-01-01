@@ -37,6 +37,31 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
 - Testing a checkpoint again keeps its earlier result and recordings until the new test succeeds.
 - Only reward weights you change are sent. Weights that a curriculum changes during training cannot be edited here.
 
+## Experiments
+
+An experiment is a folder for the runs that answer one question. Choose one in **實驗** when you start an Isaac Lab training, or type a new name to make it. Everything about a run is then in one place:
+
+```
+<experiment>/
+├── README.md               question, result, conclusion
+├── media/, analysis/       yours to fill
+└── <date>_<time>_<name>/   one training: checkpoints, params/, curves
+    ├── code/               the code it was trained with
+    └── evaluation/         test results and recordings, per checkpoint
+```
+
+- The folder is made in Isaac Lab's `logs/rsl_rl`, which can be a link to any other folder. A `_template` folder there is copied for each new experiment.
+- A folder is an experiment when it has a `README.md`; its first heading is the title. The others are the folders that Isaac Lab makes for each task, for trainings started in a terminal. To put those into an experiment, add `--experiment_name <name>` to the command.
+- A finished run can be moved to another experiment in the file manager. Its tests and code move along, but the page of the job that trained it no longer finds it.
+- Names use English letters, digits, `_`, `.` and `-`, because they are part of the run's address. Write a Chinese title in the README.
+- **先試跑** puts its runs in `smoke-tests`. mjlab runs cannot be given an experiment.
+
+Versions before January 2027 kept tests and saved code in the state folder. Stop the workbench, make sure nothing is training, and run this once; without `--apply` it only shows the plan. `--experiments` also copies all runs to that folder and turns `logs/rsl_rl` of both engines into links to it. The originals are kept.
+
+```bash
+cd backend && uv run python -m workbench.relocate --experiments /path/to/experiments --apply
+```
+
 ## The page of a run
 
 - The robot plays a recording from the test, so nothing has to be simulated to watch it. A checkpoint that was never tested, or was tested before recording was added, needs **錄下動作** once. On an RTX 5090 that took 16 s in Isaac Lab and 25 s in mjlab.
@@ -67,11 +92,11 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
 - A run's weights and parameters come from the settings file the training wrote itself. For the code on disk, the workbench runs the engine's Python once to read the task's settings (no simulation, no GPU) and repeats that only after a file changed.
 - A term counts as a penalty when it lowers the score. That includes positive weights on functions that return a negative number, which the workbench recognises only when the function plainly returns minus something.
 - mjlab does not record a run's task. For runs started in a terminal, the task is the one whose code writes to the run's experiment folder. When no task does (the folder was renamed since), the skill in the folder's name decides, and the page says that it is a guess.
-- A training can use another checkout of the repository (`git worktree`) than the configured one, such as for skills. The page then names the folder to edit. mjlab: the run's real path tells which checkout it is, and the code is read from git at the commit that the run recorded, if nothing was uncommitted. Isaac Lab: `PYTHONPATH` of the training process tells it when the training starts. For runs that were finished before that worked, the page shows the current code of the checkout that has the task and most of the functions the run names.
+- A training can use another checkout of the repository (`git worktree`) than the configured one, such as for skills. The page then names the folder to edit. mjlab: the run's real path tells which checkout it is, or `checkout.txt` in a run that was moved, and the code is read from git at the commit that the run recorded, if nothing was uncommitted. Isaac Lab: `PYTHONPATH` of the training process tells it when the training starts. For runs that were finished before that worked, the page shows the current code of the checkout that has the task and most of the functions the run names.
 - Places in the code are found by reading the files, not by running them. A weight that is set in an unusual way, such as in a loop, may not be found.
-- What is saved, in `snapshots/` of the state folder (about 3 MB per mjlab run): your task project (`project` in `workbench.toml`), the engine packages it builds on (`libraries`), the git commit and uncommitted changes of both repositories, the command, and the installed package versions. Meshes, checkpoints, hidden files and files over 2 MB are not saved. Uncommitted changes can hold anything you typed into a tracked file, so look before you share a download.
+- What is saved, in `code/` of the run's folder (about 3 MB per mjlab run): your task project (`project` in `workbench.toml`), the engine packages it builds on (`libraries`), the git commit and uncommitted changes of both repositories, the command, and the installed package versions. Meshes, checkpoints, hidden files and files over 2 MB are not saved. Uncommitted changes can hold anything you typed into a tracked file, so look before you share a download.
 - A training started here is saved just before it starts. One started in a terminal is saved within seconds of its folder appearing, if the workbench is running; the page lists files that changed in between. Runs older than this feature have settings but no code.
-- A copy of the wrong checkout is replaced when the right code can be read from git. Otherwise snapshots are never deleted automatically.
+- A copy of the wrong checkout is replaced when the right code can be read from git. Otherwise saved code is never deleted automatically.
 
 ## The simulated world
 
@@ -93,12 +118,12 @@ The page of a run shows this at the top and under 設定, where the whole simula
 
 - Click a column's title to sort. Runs without a value come last. The order and the chosen columns are kept in the browser.
 - 隱藏 leaves runs out of every list, on every computer, and can be undone under 已隱藏. The files stay where they are.
-- 刪除 moves the run's folder to the trash of the PC (`send2trash`), from where the file manager can put it back. The disk space is free only after the trash is emptied. The run's scores and saved code stay in the state folder. A run is refused while a job, a test, the live simulation uses it, while another program writes to it, or when a file in it changed in the last 10 minutes, which covers a training started in a terminal.
+- 刪除 moves the run's folder to the trash of the PC (`send2trash`), from where the file manager can put it back. The disk space is free only after the trash is emptied. Its tests and saved code are in that folder and go along. A run is refused while a job, a test, the live simulation uses it, while another program writes to it, or when a file in it changed in the last 10 minutes, which covers a training started in a terminal. Tests do not count.
 - There is no password: whoever can open the page can also delete.
 
 ## The test
 
-The same program, `backend/src/workbench/in_engine/robot_test.py`, runs in Isaac Lab and in mjlab. 320 simulated robots run at the same time for 8 seconds, 16 per test: eight walking commands, and twelve pushes (1, 2 and 3 N for 0.2 seconds, from four sides) while walking forward at 0.2 m/s. The speed error compares each robot's mean velocity after the first second with its command. Results and recordings (about 3 MB per checkpoint) are kept in the workbench's state folder. Testing a checkpoint again gives slightly different falls, so do not read much into a difference of one or two robots. The results describe the simulation, not the real robot.
+The same program, `backend/src/workbench/in_engine/robot_test.py`, runs in Isaac Lab and in mjlab. 320 simulated robots run at the same time for 8 seconds, 16 per test: eight walking commands, and twelve pushes (1, 2 and 3 N for 0.2 seconds, from four sides) while walking forward at 0.2 m/s. The speed error compares each robot's mean velocity after the first second with its command. Results and recordings (about 3 MB per checkpoint) are kept in `evaluation/` of the run's folder. Testing a checkpoint again gives slightly different falls, so do not read much into a difference of one or two robots. The results describe the simulation, not the real robot.
 
 Runs of other skills are tested on the skill instead: 256 robots do it once in the training's environment, without the random pushes. The page shows the share that succeeded, what each part of the skill reached, and recordings of one robot that succeeded and one that failed, or one per way to start. Objects such as the ball are drawn too. What counts as success is defined by the task package, as described below.
 

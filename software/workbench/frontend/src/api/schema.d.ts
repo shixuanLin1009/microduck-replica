@@ -107,6 +107,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/experiments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Experiments
+         * @description Folders that a new Isaac Lab training can go into, newest first.
+         */
+        get: operations["list_experiments_api_experiments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs": {
         parameters: {
             query?: never;
@@ -682,6 +702,15 @@ export interface components {
             other: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
+        };
+        /** Experiment */
+        Experiment: {
+            /** Name */
+            name: string;
+            /** Title */
+            title: string;
+            /** Runs */
+            runs: number;
         };
         /** FileChange */
         FileChange: {
@@ -1462,6 +1491,8 @@ export interface components {
             reward_weights?: {
                 [key: string]: number;
             };
+            /** Experiment */
+            experiment?: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -1756,6 +1787,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_experiments_api_experiments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Experiment"][];
                 };
             };
         };

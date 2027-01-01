@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from workbench import job_wrapper, launcher
 from workbench.app import create_app
 from workbench.launcher import LaunchPending, ProcessLauncher, write_spec
+from workbench.runs import RunLibrary
 
 
 def until(check, timeout=15):
@@ -122,8 +123,9 @@ def test_restart_recovers_a_launch_that_was_not_saved(config, scored):
         ).json()
         if scored:
             wait_for(client, job["id"], "completed")
-            folder = config.server.state_dir / "scores"
-            state_file = until(lambda: next(folder.glob("*/*/state.json"), None))
+            folder = config.engines.isaaclab.log_root
+            found = "*/*/evaluation/*/state.json"
+            state_file = until(lambda: next(folder.glob(found), None))
             until(lambda: json.loads(state_file.read_text()).get("handle"))
         else:
             wait_for(client, job["id"], "running")
@@ -190,7 +192,7 @@ def test_recovery_reports_when_systemd_does_not_answer(tmp_path, monkeypatch):
 
 
 def score_folder(config, run_id) -> Path:
-    return config.server.state_dir / "scores" / run_id / "model_5"
+    return RunLibrary(config).path(run_id) / "evaluation" / "model_5"
 
 
 def control_tests(config, tmp_path):
