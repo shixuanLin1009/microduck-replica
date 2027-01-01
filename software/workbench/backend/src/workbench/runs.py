@@ -26,6 +26,8 @@ LENGTH_TAGS = ("Training/mean_episode_length", "Train/mean_episode_length")
 FACTS_VERSION = 2
 # A run that changed this recently may still be training, whoever started it.
 QUIET_SECONDS = 600
+# What the workbench adds to the folder of a run.
+CODE, EVALUATION = "code", "evaluation"
 _CHECKPOINT = re.compile(r"model_(\d+)\.pt")
 _RUN_ID = re.compile(r"(isaaclab|mjlab)~([\w.-]+)~([\w.-]+)", re.ASCII)
 _RUN_DIR = re.compile(r"(\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d)(?:_(.+))?")
@@ -126,8 +128,11 @@ def recorded_task(run: Path) -> str | None:
 
 
 def _last_change(folder: Path) -> float:
+    """Of the training itself. Tests and reading the saved code do not count."""
     newest = folder.stat().st_mtime
     for path in folder.rglob("*"):
+        if path.relative_to(folder).parts[0] in (CODE, EVALUATION):
+            continue
         try:
             newest = max(newest, path.stat().st_mtime)
         except OSError:  # replaced meanwhile, or a broken link

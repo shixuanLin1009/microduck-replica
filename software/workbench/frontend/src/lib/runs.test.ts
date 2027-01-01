@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 
 import type { Run } from '../api/client';
-import { DEFAULT_SORT, sortRuns, taskTitle, worldText } from './runs';
+import { DEFAULT_SORT, experimentName, sortRuns, taskTitle, worldText } from './runs';
 
 const world: Run['world'] = {
   simulator: 'Newton',
@@ -45,4 +45,10 @@ test('runs without a value come last in both directions', () => {
   expect(order('updated_at', 'asc')).toBe('cba');
   expect(order('gone', 'asc')).toBe('abc');
   expect(sortRuns(runs, DEFAULT_SORT, () => null)[0]!.id).toBe('a');
+});
+
+test('an experiment is named after the day and the skill', () => {
+  const day = new Date(2027, 0, 5);
+  expect(experimentName('Replica-Velocity-Flat-MicroDuck-HD1910FT', day)).toBe('2027-01-05_velocity');
+  expect(experimentName('', day)).toBe('2027-01-05_training');
 });

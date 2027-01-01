@@ -101,7 +101,15 @@ def git(folder: Path, *args: str) -> bytes:
     return result.stdout
 
 
+# In the folder of an mjlab run that was moved: the root of the checkout that trained it.
+CHECKOUT_NOTE = "checkout.txt"
+
+
 def mjlab_origin(config: EngineConfig, run: Path) -> Origin:
+    if (noted := Path(_text(run / CHECKOUT_NOTE).strip())).is_absolute():
+        # The checkout may have been removed since.
+        root = noted if noted.is_dir() else config.root
+        return Origin(config.model_copy(update={"root": root}))
     root = run.resolve().parents[3]  # <root>/logs/rsl_rl/<experiment>/<run>
     if root == config.root.resolve() or root / "logs" / "rsl_rl" != run.resolve().parents[1]:
         return Origin(config)

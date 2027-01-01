@@ -155,6 +155,9 @@ def main() -> None:
     if engine == "isaaclab":
         task, name = option("--task"), option("--run_name")
         iterations, experiment = int(option("--max_iterations")), "fake_isaac"
+        for arg in args:
+            if arg.startswith("agent.experiment_name="):
+                experiment = arg.partition("=")[2]
     else:
         task, name = args[0], option("--agent.run-name")
         iterations, experiment = int(option("--agent.max-iterations")), "fake_mjlab"

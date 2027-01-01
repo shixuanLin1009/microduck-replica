@@ -31,7 +31,7 @@ from .origins import (
     registers,
     running_origin,
 )
-from .runs import RunLibrary, recorded_task
+from .runs import CODE, RunLibrary, recorded_task
 from .sources import CodeFile, project_folder
 
 log = logging.getLogger(__name__)
@@ -123,6 +123,7 @@ class SnapshotStore:
     def __init__(self, config: Config, runs: RunLibrary):
         self._config = config
         self._runs = runs
+        # Only for jobs that have no run folder yet.
         self._root = config.server.state_dir / "snapshots"
         self._root.mkdir(parents=True, exist_ok=True)
         self._lock = Lock()
@@ -130,6 +131,9 @@ class SnapshotStore:
         self._next_scan = 0.0
         self._fitting: dict[str, bool] = {}
         self._origins: dict[str, Origin] = {}
+
+    def _folder(self, run_id: str) -> Path:
+        return self._runs.path(run_id) / CODE
 
     # Saving -----------------------------------------------------------------------------------
 
@@ -144,10 +148,15 @@ class SnapshotStore:
 
     def attach(self, job_id: int, run_id: str) -> None:
         """Give a job's copy to the run it turned into."""
-        source, target = self._root / f"job-{job_id}", self._root / run_id
+        source, target = self._root / f"job-{job_id}", self._folder(run_id)
+        partial = target.with_name(f".{target.name}.partial")
         with self._lock:
             if source.is_dir() and not target.exists():
-                source.rename(target)
+                # The runs may be on another disk, where a folder cannot simply be renamed to.
+                shutil.rmtree(partial, ignore_errors=True)
+                shutil.copytree(source, partial)
+                partial.rename(target)
+                shutil.rmtree(source)
 
     def tick(self) -> None:
         """Copy the code for trainings that were started somewhere else."""
@@ -156,7 +165,7 @@ class SnapshotStore:
         self._next_scan = time.monotonic() + SCAN_INTERVAL_S
         pending = [path.read_text(encoding="utf-8") for path in self._root.glob("job-*/run-name")]
         for engine, run in self._runs.folders():
-            target = self._root / self._runs.run_id(engine, run)
+            target = run / CODE
             if target.exists() or any(run.name.endswith(f"_{name}") for name in pending):
                 continue
             started = self._started_at(run)
@@ -258,7 +267,7 @@ class SnapshotStore:
 
     def _read(self, run_id: str) -> Snapshot | None:
         try:
-            text = (self._root / run_id / "snapshot.json").read_text(encoding="utf-8")
+            text = (self._folder(run_id) / "snapshot.json").read_text(encoding="utf-8")
             return Snapshot.model_validate_json(text)
         except (OSError, ValueError):
             return None
@@ -281,7 +290,7 @@ class SnapshotStore:
             return root == config.root or any(f.path.is_relative_to(root) for f in own)
         if task is None:
             return True
-        return registers(own, read_texts(own, self._root / run_id / "files"), task)
+        return registers(own, read_texts(own, self._folder(run_id) / "files"), task)
 
     def _recover(self, run_id: str, run: Path) -> bool:
         """Take the run's code out of git. Replaces a copy of the wrong checkout."""
@@ -291,7 +300,7 @@ class SnapshotStore:
             code = recorded_code(self.origin(run_id), run, Path(scratch))
         if code is None:
             return False
-        target = self._root / run_id
+        target = self._folder(run_id)
         partial = target.with_name(f".{target.name}.recovered")
         shutil.rmtree(partial, ignore_errors=True)
         snapshot = self._recovered_snapshot(partial, code)
@@ -354,20 +363,20 @@ class SnapshotStore:
         if snapshot is None:
             return None
         files = [CodeFile(f.name, Path(f.path), f.own, f.module) for f in snapshot.files]
-        return files, read_texts(files, self._root / run_id / "files")
+        return files, read_texts(files, self._folder(run_id) / "files")
 
     def text(self, run_id: str, name: str) -> str:
         snapshot = self.get(run_id)
         if snapshot is None or name not in {file.name for file in snapshot.files}:
             raise KeyError(name)
-        path = self._root / run_id / "files" / name
+        path = self._folder(run_id) / "files" / name
         return path.read_text(encoding="utf-8", errors="replace")
 
     def archive(self, run_id: str) -> bytes:
         """Everything that was saved, with the run's settings, as a zip file."""
         if self.get(run_id) is None:
             raise KeyError(run_id)
-        folder, buffer = self._root / run_id, io.BytesIO()
+        folder, buffer = self._folder(run_id), io.BytesIO()
         with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
             for path in sorted(folder.rglob("*")):
                 if path.is_file() and path.name != "run-name":

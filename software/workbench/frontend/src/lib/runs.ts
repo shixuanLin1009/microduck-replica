@@ -11,6 +11,13 @@ export const FRAMEWORKS: Record<EngineId, { label: string; plain: string }> = {
 export const frameworkLabel = (engine: EngineId) => FRAMEWORKS[engine].label;
 
 /** The first part of a run's id is its framework. */
+/** What an experiment is called until somebody names it, such as 2027-01-05_velocity. */
+export function experimentName(task: string, now = new Date()) {
+  const two = (value: number) => String(value).padStart(2, '0');
+  const skill = (task.split('-')[1] ?? '').toLowerCase() || 'training';
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}_${skill}`;
+}
+
 export const engineOf = (runId: string) => runId.split('~')[0] as EngineId;
 
 const SIMULATORS: Record<string, string> = {

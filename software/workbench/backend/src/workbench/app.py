@@ -25,6 +25,7 @@ from .engines import (
 )
 from .engines import engine_config as get_engine_config
 from .environment import Environment, Environments
+from .experiments import Experiment, Experiments
 from .jobs import JobQueue, JobView, LogChunk
 from .launcher import make_launcher
 from .models import ModelDetail, ModelError, ModelFile, ModelLibrary
@@ -65,9 +66,10 @@ def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
     catalog = TaskCatalog(config)
     recipes = Recipes(config, runs, snapshots, catalog)
     viewer = Viewer(runs, recipes, launcher, config.server.state_dir)
-    scorer = Scorer(runs, recipes, launcher, config.server.state_dir)
+    scorer = Scorer(runs, recipes, launcher)
     environments = Environments(recipes)
-    jobs = JobQueue(config, runs, launcher, viewer, scorer, snapshots, catalog)
+    experiments = Experiments(config.engines.isaaclab.log_root)
+    jobs = JobQueue(config, runs, launcher, viewer, scorer, snapshots, catalog, experiments)
     models = ModelLibrary(config)
     robot = RobotModel(config.robot.model)
 
@@ -157,6 +159,11 @@ def create_app(config: Config, frontend: Path = FRONTEND) -> FastAPI:
             title = catalog.title(run.engine, task) if task else None
             named.append(run.model_copy(update={"task": task, "task_title": title}))
         return named
+
+    @app.get("/api/experiments")
+    def list_experiments() -> list[Experiment]:
+        """Folders that a new Isaac Lab training can go into, newest first."""
+        return experiments.views()
 
     @app.get("/api/runs")
     def list_runs() -> list[RunSummary]:

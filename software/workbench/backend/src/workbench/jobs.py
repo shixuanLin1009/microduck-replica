@@ -20,6 +20,7 @@ from .engines import (
     engine_problem,
     run_name,
 )
+from .experiments import Experiments
 from .launcher import ANSI, Launcher, LaunchPending, has_launch, recover_launch, write_spec
 from .runs import RunLibrary
 from .scores import Scorer, ScoreSettings
@@ -103,7 +104,9 @@ class JobQueue:
         scorer: Scorer,
         snapshots: SnapshotStore,
         tasks: TaskCatalog,
+        experiments: Experiments,
     ):
+        self._experiments = experiments
         self._config = config
         self._runs = runs
         self._launcher = launcher
@@ -282,6 +285,8 @@ class JobQueue:
         self._checkpoint(settings)
         if problem := engine_problem(self._config, settings.engine):
             raise SettingsError(problem)
+        if settings.experiment is not None:
+            self._experiments.prepare(settings.experiment)
         with self._lock, Session(self._db) as session:
             job = Job(
                 name=settings.name,

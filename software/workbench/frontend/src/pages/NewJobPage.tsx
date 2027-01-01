@@ -1,6 +1,7 @@
 import {
   Accordion,
   Alert,
+  Autocomplete,
   Button,
   Group,
   NumberInput,
@@ -28,11 +29,12 @@ import {
   useCreateJob,
   useCurrentRecipe,
   useEngines,
+  useExperiments,
   useJob,
   useRun,
 } from '../api/client';
 import { Loaded, ReadingCode, Section } from '../components/common';
-import { taskLabel } from '../lib/runs';
+import { experimentName, taskLabel } from '../lib/runs';
 
 type Engine = Schemas['EngineInfo'];
 /** Mantine number fields hold text while they are empty or half typed, such as "-". */
@@ -43,6 +45,7 @@ const toNumber = (value: Field) =>
 interface FormValues {
   engine: EngineId;
   task: string;
+  experiment: string;
   name: string;
   num_envs: Field;
   max_iterations: Field;
@@ -59,6 +62,7 @@ interface FormValues {
 }
 
 const SMOKE = { num_envs: 64, max_iterations: 5, watch: false, score: false };
+const SMOKE_EXPERIMENT = 'smoke-tests';
 
 const ITERATIONS = 6000;
 const ENVIRONMENTS = (task: string) => (task.includes('Rough') ? 16384 : 4096);
@@ -69,6 +73,7 @@ function startValues(
   checkpoint?: Schemas['RunDetail'],
   restored?: Schemas['Continuation'],
   chosenTask?: string | null,
+  experiments: Schemas['Experiment'][] = [],
 ): FormValues {
   const engine =
     engines.find((e) => e.id === (from?.engine ?? checkpoint?.summary.engine)) ??
@@ -91,6 +96,11 @@ function startValues(
   return {
     engine: engine.id,
     task,
+    // The folders of tasks, where older runs are, are not experiments.
+    experiment:
+      from?.experiment ??
+      experiments.find((e) => e.name === checkpoint?.summary.experiment)?.name ??
+      experimentName(task),
     name: from?.name ?? (checkpoint ? `${checkpoint.summary.name.slice(0, 57)} 接續` : ''),
     num_envs: previous?.num_envs ?? ENVIRONMENTS(task),
     max_iterations: previous?.max_iterations ?? ITERATIONS,
@@ -115,10 +125,12 @@ export function NewJobPage() {
   const jobId = Number(search.get('job'));
   const runId = search.get('run');
   const engines = useEngines();
+  const experiments = useExperiments();
   const job = useJob(jobId, jobId > 0);
   const run = useRun(runId);
   const restored = useContinuation(runId);
   const waiting =
+    !experiments.data ||
     (jobId > 0 && !job.data) || (runId !== null && (!run.data || !restored.data));
   const originalTask =
     job.data?.settings.task ??
@@ -133,7 +145,7 @@ export function NewJobPage() {
       <Loaded
         query={{
           data: waiting ? undefined : engines.data,
-          error: engines.error ?? job.error ?? run.error ?? restored.error,
+          error: engines.error ?? experiments.error ?? job.error ?? run.error ?? restored.error,
         }}
       >
         {(all) => (
@@ -141,7 +153,8 @@ export function NewJobPage() {
             key={search.toString()}
             engines={all}
             startsNew={!job.data && runId === null}
-            initial={startValues(all, job.data?.settings, run.data, restored.data, search.get('task'))}
+            initial={startValues(all, job.data?.settings, run.data, restored.data, search.get('task'), experiments.data)}
+            experiments={experiments.data!}
             originalTask={originalTask}
             restored={runId !== null ? restored.data : undefined}
             checkpoint={
@@ -158,6 +171,7 @@ export function NewJobPage() {
 
 function JobForm(props: {
   engines: Engine[];
+  experiments: Schemas['Experiment'][];
   initial: FormValues;
   startsNew: boolean;
   checkpoint: Schemas['CheckpointRef'] | null;
@@ -172,6 +186,10 @@ function JobForm(props: {
     validate: {
       name: (value) => (value.trim() ? null : '請取一個名稱'),
       task: (value) => (value ? null : '請選擇任務'),
+      experiment: (value, { engine }) =>
+        engine !== 'isaaclab' || /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(value.trim())
+          ? null
+          : '只能用英文、數字和 _ . -，開頭要是英文或數字',
       num_envs: required,
       max_iterations: required,
       seed: required,
@@ -183,6 +201,7 @@ function JobForm(props: {
   const isaac = values.engine === 'isaaclab';
   const task = engine.tasks.find((t) => t.name === values.task);
   const walks = task?.walks ?? true;
+  const experiment = props.experiments.find((e) => e.name === values.experiment.trim());
   const recipe = useCurrentRecipe(values.engine, values.task || null);
 
   // A skill's own number of iterations, unless somebody entered another one.
@@ -198,18 +217,23 @@ function JobForm(props: {
     }
   }, [walks, planned, values.max_iterations, setFieldValue]);
 
-  const chooseTask = (task: string) =>
+  const chooseTask = (task: string) => {
+    if (values.experiment === experimentName(values.task)) {
+      setFieldValue('experiment', experimentName(task));
+    }
     form.setValues(
       task === initial.task && !startsNew
         ? { task, num_envs: initial.num_envs, reward_weights: initial.reward_weights }
         : { task, num_envs: ENVIRONMENTS(task), reward_weights: {} },
     );
+  };
 
   const submit = (changes: Partial<TrainSettings> = {}) =>
     form.onSubmit((v) => {
       const settings: TrainSettings = {
         ...v,
         name: v.name.trim(),
+        experiment: isaac ? v.experiment.trim() : null,
         num_envs: Number(v.num_envs),
         max_iterations: Number(v.max_iterations),
         seed: Number(v.seed),
@@ -292,6 +316,19 @@ function JobForm(props: {
               onChange={(task) => task && chooseTask(task)}
               allowDeselect={false}
             />
+            {isaac && (
+              <Autocomplete
+                label="實驗"
+                description={
+                  experiment
+                    ? `放進已有的實驗「${experiment.title}」，目前有 ${experiment.runs} 筆訓練`
+                    : '會新建這個實驗的資料夾。一個實驗可以放很多次訓練'
+                }
+                data={props.experiments.map((e) => e.name)}
+                maxLength={80}
+                {...form.getInputProps('experiment')}
+              />
+            )}
             <TextInput
               label="名稱"
               description="會出現在訓練紀錄裡；英文和數字也會用在資料夾名稱"
@@ -421,7 +458,7 @@ function JobForm(props: {
             variant="default"
             disabled={engine.problem !== null}
             loading={create.isPending}
-            onClick={() => submit({ ...SMOKE, name: `${values.name.trim().slice(0, 54)} smoke` })}
+            onClick={() => submit({ ...SMOKE, experiment: isaac ? SMOKE_EXPERIMENT : null, name: `${values.name.trim().slice(0, 54)} smoke` })}
           >
             先試跑（64 環境、5 輪）
           </Button>

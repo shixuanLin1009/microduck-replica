@@ -34,6 +34,10 @@ export const isActive = (job: Job) => job.status === 'running' || job.status ===
 export const useEngines = () =>
   useQuery({ queryKey: ['engines'], queryFn: () => unwrap(client.GET('/api/engines')) });
 
+/** Folders that an Isaac Lab training can go into. */
+export const useExperiments = () =>
+  useQuery({ queryKey: ['experiments'], queryFn: () => unwrap(client.GET('/api/experiments')) });
+
 export const useSystem = () =>
   useQuery({
     queryKey: ['system'],
@@ -168,7 +172,10 @@ export function useCreateJob() {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (body: TrainSettings) => unwrap(client.POST('/api/jobs', { body })),
-    onSuccess: () => queries.invalidateQueries({ queryKey: ['jobs'] }),
+    onSuccess: () => {
+      void queries.invalidateQueries({ queryKey: ['experiments'] });
+      return queries.invalidateQueries({ queryKey: ['jobs'] });
+    },
   });
 }
 

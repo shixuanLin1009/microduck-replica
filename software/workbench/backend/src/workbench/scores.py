@@ -1,7 +1,7 @@
 """Fixed tests of a checkpoint (walking and pushes, or the skill it was trained for), run one at a time, with a recording of each.
 
 They run beside the job queue: a test takes about a minute, and the next training may already use
-the GPU. Results stay in the workbench's own state folder, not in the training folder.
+the GPU. Results are kept in ``evaluation/<checkpoint>`` of the run's folder.
 """
 
 import logging
@@ -25,7 +25,7 @@ from .engines import (
 )
 from .launcher import Launcher, LaunchPending, has_launch, log_tail, recover_launch, write_spec
 from .recipe import Recipes
-from .runs import RunLibrary
+from .runs import EVALUATION, RunLibrary
 
 log = logging.getLogger(__name__)
 
@@ -177,25 +177,31 @@ def _work(folder: Path, state: _State) -> Path:
 
 
 class Scorer:
-    def __init__(self, runs: RunLibrary, recipes: Recipes, launcher: Launcher, state_dir: Path):
+    def __init__(self, runs: RunLibrary, recipes: Recipes, launcher: Launcher):
         self._recipes = recipes
         self._runs = runs
         self._launcher = launcher
-        self._root = state_dir / "scores"
-        self._root.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
 
     def _dir(self, ref: CheckpointRef) -> Path:
-        return self._root / ref.run_id / ref.file.removesuffix(".pt")
+        return self._runs.path(ref.run_id) / EVALUATION / ref.file.removesuffix(".pt")
 
-    def _states(self, run_id: str = "*") -> list[tuple[Path, _State]]:
+    def _states(self, run_id: str | None = None) -> list[tuple[Path, _State]]:
+        if run_id is None:
+            runs = [(self._runs.run_id(engine, run), run) for engine, run in self._runs.folders()]
+        else:
+            runs = [(run_id, self._runs.path(run_id))]
         found = []
-        for path in self._root.glob(f"{run_id}/*/state.json"):
-            try:
-                state = _State.model_validate_json(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            found.append((path.parent, state))
+        for known_as, run in runs:
+            for path in run.glob(f"{EVALUATION}/*/state.json"):
+                try:
+                    state = _State.model_validate_json(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                # The run may have been moved to another experiment since.
+                for saved in filter(None, (state, state.previous)):
+                    saved.settings.checkpoint.run_id = known_as
+                found.append((path.parent, state))
         return sorted(found, key=lambda item: item[1].created_at)
 
     def _status(self, folder: Path, state: _State) -> str:

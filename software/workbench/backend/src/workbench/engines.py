@@ -31,6 +31,8 @@ PACKAGE_ENV_VAR = "WORKBENCH_TASK_PACKAGE"
 MASS_ENV_VAR = "MICRODUCK_HD1910_MASS_KG"
 
 RewardName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
+# Becomes a folder and a part of the run's id.
+ExperimentName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")]
 RewardWeight = Annotated[float, Field(ge=-1000, le=1000, allow_inf_nan=False)]
 
 
@@ -64,6 +66,8 @@ class TrainSettings(BaseModel):
     watch: bool = True
     score: bool = True
     reward_weights: dict[RewardName, RewardWeight] = Field(default_factory=dict, max_length=64)
+    # Isaac Lab only: the experiment that the run belongs to. None: the task's own folder.
+    experiment: ExperimentName | None = None
 
 
 def skill_name(task: str) -> str:
@@ -113,6 +117,8 @@ def check_settings(settings: TrainSettings) -> None:
     if settings.engine == "mjlab":
         if settings.symmetry or settings.backlash:
             raise SettingsError("左右對稱和齒隙選項只有 Isaac Lab 支援")
+        if settings.experiment is not None:
+            raise SettingsError("只有 Isaac Lab 的訓練可以放進實驗資料夾")
         if settings.num_envs % 4:
             raise SettingsError("mjlab 的環境數必須是 4 的倍數")
     if settings.mass_kg is not None and "HD1910" not in settings.task:
@@ -143,6 +149,8 @@ def _isaaclab_args(s: TrainSettings, name: str, checkpoint: Path | None) -> list
     if s.backlash:
         args.append("presets=backlash")
     args.append(f"agent.save_interval={s.save_interval}")
+    if s.experiment is not None:
+        args.append(f"agent.experiment_name={s.experiment}")
     if s.learning_rate is not None:
         args.append(f"agent.algorithm.learning_rate={s.learning_rate!r}")
     args += [f"env.rewards.{term}.weight={weight!r}" for term, weight in s.reward_weights.items()]
@@ -169,7 +177,15 @@ def _mjlab_args(s: TrainSettings, name: str, checkpoint: Path | None) -> list[st
 def _arena_command(config: Config, mode: str, task: str, run: Path) -> list[str]:
     command = [*config.engines.isaaclab.play_command, str(ARENA), mode, "--task", task]
     # The robot with gear play is another model, so it must be the one the policy was trained on.
-    return [*command, "presets=backlash"] if "backlash" in run.parent.name else command
+    return [*command, "presets=backlash"] if _has_gear_play(run) else command
+
+
+def _has_gear_play(run: Path) -> bool:
+    try:
+        text = (run / "params" / "env.yaml").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return bool(re.search(r"^\s+backlash_joint_template: (?!null$|''$)\S", text, re.MULTILINE))
 
 
 def build_play_command(
