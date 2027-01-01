@@ -383,23 +383,25 @@ function HeaderBar(props: {
   if (!slot) return null;
 
   const startLive = () => {
-    onLive(true);
     const current = viewer.data;
     // The newest checkpoint of a training moves on by itself.
     const follow = props.training && checkpoint === checkpoints[0];
     const same =
       current?.settings.checkpoint.run_id === summary.id &&
       (follow ? current.settings.follow : current.settings.checkpoint.file === checkpoint!.file);
-    if (same && current.status !== 'failed') return; // someone has it open already
+    if (same && current.status !== 'failed') return onLive(true); // someone has it open already
     open.mutate(
       { checkpoint: { run_id: summary.id, file: checkpoint!.file }, task: task!, follow },
-      { onError: showError('即時操控') },
+      // Not earlier: until then the picture would be of the simulation that this one replaces.
+      { onSuccess: () => onLive(true), onError: showError('即時操控') },
     );
   };
   const stopLive = () => {
     onLive(false);
     close.mutate(undefined, { onError: showError('即時操控') });
   };
+  // Until a simulation has closed, the page still believes that it is open.
+  const busy = open.isPending || close.isPending;
   const other = viewer.data && viewer.data.settings.checkpoint.run_id !== summary.id;
   const liveHint = !checkpoint
     ? '還沒有檢查點'
@@ -490,10 +492,10 @@ function HeaderBar(props: {
           size="lg"
           aria-label={live ? '結束操控' : '即時操控'}
           color={live ? 'red' : undefined}
-          disabled={!live && (!checkpoint || !task)}
+          disabled={busy || (!live && (!checkpoint || !task))}
           onClick={live ? stopLive : startLive}
         >
-          {open.isPending ? <Loader size="xs" color="white" /> : <IconDeviceGamepad2 size={20} />}
+          {busy ? <Loader size="xs" color="white" /> : <IconDeviceGamepad2 size={20} />}
         </ActionIcon>
       ) : live ? (
         <Button size="xs" color="red" onClick={stopLive} loading={close.isPending}>
@@ -506,7 +508,7 @@ function HeaderBar(props: {
             leftSection={<IconDeviceGamepad2 size={16} />}
             data-disabled={!checkpoint || !task || undefined}
             onClick={() => checkpoint && task && startLive()}
-            loading={open.isPending}
+            loading={busy}
           >
             即時操控
           </Button>

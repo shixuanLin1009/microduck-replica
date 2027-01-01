@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 
 import { chromium } from 'playwright-core';
 
-const PORT = 8297;
+const PORT = Number(process.env.PORT ?? 8297);
 const MENU = PORT + 1;
 const URL = `http://127.0.0.1:${PORT}`;
 const backend = resolve(import.meta.dirname, '../../backend');
@@ -163,10 +163,16 @@ try {
   await page.getByRole('img', { name: '平均總獎勵 曲線' }).waitFor();
   await shot('training');
   // Opened again after it was closed, it still moves on to newer checkpoints.
+  // Closing can take seconds, and somebody may press the button meanwhile.
+  await page.route('**/api/viewer/close', async (route) => {
+    await new Promise((done) => setTimeout(done, 1500));
+    await route.continue();
+  });
   await page.getByRole('button', { name: '結束操控' }).click();
   await page.locator('iframe').waitFor({ state: 'detached' });
   await page.getByRole('button', { name: '即時操控' }).click();
   await page.frameLocator('iframe').getByText('--follow').waitFor();
+  await page.unroute('**/api/viewer/close');
   await page.goBack();
   await page.getByRole('button', { name: '停止' }).click();
   await page.getByRole('button', { name: '停止訓練' }).click();
