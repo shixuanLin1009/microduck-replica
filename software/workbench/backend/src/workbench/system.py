@@ -1,5 +1,6 @@
 """GPU, CPU, memory and disk readings."""
 
+import re
 import shutil
 import subprocess
 
@@ -54,6 +55,11 @@ def _query(argument: str) -> list[list[str]]:
     return [[c.strip() for c in line.split(",")] for line in result.stdout.splitlines() if line]
 
 
+def _program(command: str) -> str:
+    """The name alone. nvidia-smi gives the whole command line of some programs."""
+    return re.split(r"\s+-", command, maxsplit=1)[0].rsplit("/", 1)[-1]
+
+
 def read_system(config: Config) -> SystemStatus:
     gpus, processes, error = [], [], None
     try:
@@ -71,7 +77,7 @@ def read_system(config: Config) -> SystemStatus:
                 )
             )
         for *name, memory in _query("--query-compute-apps=process_name,used_memory"):
-            short = ",".join(name).rsplit("/", 1)[-1]
+            short = _program(",".join(name))
             processes.append(GpuProcess(name=short, memory_mb=_number(memory)))
     except (OSError, subprocess.SubprocessError, ValueError):
         error = "讀不到 NVIDIA GPU（nvidia-smi 沒有回應）"
