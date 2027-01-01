@@ -28,10 +28,10 @@ def test_isaaclab_command(config):
     assert argv == [
         *("--task", ISAAC_TASK, "--rl_library", "rsl_rl", "--num_envs", "64"),
         *("--max_iterations", "6", "--seed", "42", "--run_name", "ft_v2_wb7"),
-        *("--logger", "tensorboard", "--agent", "rsl_rl_with_symmetry_cfg_entry_point"),
+        *("--logger", "tensorboard", "--experiment_name", "2027-01-05_ankle"),
+        *("--agent", "rsl_rl_with_symmetry_cfg_entry_point"),
         *("--checkpoint", "/runs/a/model_250.pt", "presets=backlash"),
-        *("agent.save_interval=250", "agent.experiment_name=2027-01-05_ankle"),
-        "agent.algorithm.learning_rate=0.0005",
+        *("agent.save_interval=250", "agent.algorithm.learning_rate=0.0005"),
         "env.rewards.air_time.weight=1.5",
     ]
     assert env == {"MICRODUCK_HD1910_MASS_KG": "0.835"}

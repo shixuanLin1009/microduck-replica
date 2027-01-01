@@ -76,7 +76,14 @@ def move_runs(config: Config, experiments: Path, apply: bool) -> list[str]:
         if logs.is_symlink() or not logs.is_dir():
             done.append(f"left: {logs} (a link already, or missing)")
             continue
-        folders = [path for path in sorted(logs.iterdir()) if path.is_dir()]
+        folders = []
+        for path in sorted(logs.iterdir()):
+            if path.is_symlink() and not path.exists():
+                done.append(f"left: {path} (a link to a folder that is gone)")
+            elif path.is_symlink() and path.resolve().parent == top:
+                done.append(f"left: {path} (its runs are already there)")
+            elif path.is_dir():
+                folders.append(path)
         if taken := [path.name for path in folders if (top / path.name).exists()]:
             raise RelocateError(f"Already in {top}: {', '.join(taken)}")
         plans.append((engine, logs, top, folders))
@@ -109,9 +116,12 @@ def main() -> None:
     args = parser.parse_args()
     config = load_config(args.config)
     try:
+        target = args.experiments and args.experiments.expanduser().resolve()
+        if target:
+            move_runs(config, target, apply=False)  # finds conflicts before anything is moved
         done = move_state(config, args.apply)
-        if args.experiments:
-            done += move_runs(config, args.experiments.expanduser().resolve(), args.apply)
+        if target:
+            done += move_runs(config, target, args.apply)
     except RelocateError as error:
         raise SystemExit(str(error)) from None
     print("\n".join(done) or "Nothing to do.")

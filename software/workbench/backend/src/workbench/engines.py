@@ -142,6 +142,9 @@ def _isaaclab_args(s: TrainSettings, name: str, checkpoint: Path | None) -> list
     args = ["--task", s.task, "--rl_library", "rsl_rl", "--num_envs", str(s.num_envs)]
     args += ["--max_iterations", str(s.max_iterations), "--seed", str(s.seed)]
     args += ["--run_name", name, "--logger", "tensorboard"]
+    if s.experiment is not None:
+        # Not agent.experiment_name=..., where our tasks only accept the names of their presets.
+        args += ["--experiment_name", s.experiment]
     if s.symmetry:
         args += ["--agent", "rsl_rl_with_symmetry_cfg_entry_point"]
     if checkpoint is not None:
@@ -149,8 +152,6 @@ def _isaaclab_args(s: TrainSettings, name: str, checkpoint: Path | None) -> list
     if s.backlash:
         args.append("presets=backlash")
     args.append(f"agent.save_interval={s.save_interval}")
-    if s.experiment is not None:
-        args.append(f"agent.experiment_name={s.experiment}")
     if s.learning_rate is not None:
         args.append(f"agent.algorithm.learning_rate={s.learning_rate!r}")
     args += [f"env.rewards.{term}.weight={weight!r}" for term, weight in s.reward_weights.items()]

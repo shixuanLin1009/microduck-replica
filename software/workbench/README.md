@@ -51,7 +51,7 @@ An experiment is a folder for the runs that answer one question. Choose one in *
 ```
 
 - The folder is made in Isaac Lab's `logs/rsl_rl`, which can be a link to any other folder. A `_template` folder there is copied for each new experiment.
-- A folder is an experiment when it has a `README.md`; its first heading is the title. The others are the folders that Isaac Lab makes for each task, for trainings started in a terminal. To put those into an experiment, add `agent.experiment_name=<name>` to the command.
+- A folder is an experiment when it has a `README.md`; its first heading is the title. The others are the folders that Isaac Lab makes for each task, for trainings started in a terminal. To put those into an experiment, add `--experiment_name <name>` to the command.
 - A finished run can be moved to another experiment in the file manager. Its tests and code move along, but the page of the job that trained it no longer finds it.
 - Names use English letters, digits, `_`, `.` and `-`, because they are part of the run's address. Write a Chinese title in the README.
 - **先試跑** puts its runs in `smoke-tests`. mjlab runs cannot be given an experiment.

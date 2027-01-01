@@ -120,13 +120,20 @@ def test_old_data_is_moved_and_nothing_is_deleted(config, tmp_path):
     (mjlab / "fake_mjlab").rename(other / "logs/rsl_rl/hop")
     (mjlab / "fake_mjlab").symlink_to(other / "logs/rsl_rl/hop")
 
+    (mjlab / "gone").symlink_to(tmp_path / "gone")
+    # An experiment that was already written to the new place, through a link.
     target = tmp_path / "experiments"
+    (target / "trial").mkdir(parents=True)
+    (config.engines.isaaclab.log_root / "trial").symlink_to(target / "trial")
+
     relocate.move_state(config, apply=False)
     relocate.move_runs(config, target, apply=False)
-    assert not target.exists() and (state / "scores" / saved[0]).is_dir()
+    assert [path.name for path in target.iterdir()] == ["trial"]
+    assert (state / "scores" / saved[0]).is_dir()
 
     relocate.move_state(config, apply=True)
-    relocate.move_runs(config, target, apply=True)
+    done = relocate.move_runs(config, target, apply=True)
+    assert sum(line.startswith("left:") for line in done) == 2
     name = ids[1].split("~")[2]
     assert (target / "_mjlab/fake_mjlab" / name / "code/snapshot.json").is_file()
     assert (target / "_mjlab/fake_mjlab" / name / "checkout.txt").read_text() == f"{other}\n"
@@ -142,3 +149,16 @@ def test_old_data_is_moved_and_nothing_is_deleted(config, tmp_path):
     # A second time there is nothing left to do.
     assert all(line.startswith("left:") for line in relocate.move_runs(config, target, True))
     assert json.loads((target / "fake_isaac" / ids[0].split("~")[2] / "run.json").read_text())
+
+
+def test_a_conflict_is_found_before_anything_moves(config, tmp_path, monkeypatch):
+    (config.engines.isaaclab.log_root / "flat/run/params").mkdir(parents=True)
+    old = config.server.state_dir / "scores/isaaclab~flat~run"
+    old.mkdir(parents=True)
+    (tmp_path / "experiments/flat").mkdir(parents=True)
+    monkeypatch.setattr(relocate, "load_config", lambda _path: config)
+    arguments = ["relocate", "--experiments", str(tmp_path / "experiments"), "--apply"]
+    monkeypatch.setattr("sys.argv", arguments)
+    with pytest.raises(SystemExit, match="Already in"):
+        relocate.main()
+    assert old.is_dir()
