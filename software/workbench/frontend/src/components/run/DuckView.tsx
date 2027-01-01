@@ -1,16 +1,18 @@
-import { ActionIcon, Alert, Button, Loader, Select, Text, useComputedColorScheme, useMantineTheme } from '@mantine/core';
+import { ActionIcon, Alert, Button, Loader, Select, Text, Tooltip, useComputedColorScheme, useMantineTheme } from '@mantine/core';
 import { useReducedMotion } from '@mantine/hooks';
-import { IconPlayerPauseFilled, IconPlayerPlayFilled } from '@tabler/icons-react';
+import { IconDownload, IconPlayerPauseFilled, IconPlayerPlayFilled, IconX } from '@tabler/icons-react';
 import { type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
 import type { Motion } from '../../api/client';
 import { isOnePlace, type Joint, jointsOf, placeOf } from '../../lib/anatomy';
+import { filmName, saveFile } from '../../lib/film';
 import { formatNumber } from '../../lib/metrics';
 import type { Scores } from '../../lib/motion';
 import { type Playback, useFrame, usePlaying, useSpeed } from '../../lib/playback';
 import type { Reading, Stage } from '../../lib/stage';
 import { type Reward, type Term, termTitle } from '../../lib/terms';
 import { testTitle } from '../../lib/tests';
+import { showError } from '../common';
 import { Value } from './LogicPanel';
 import type { Recording } from './RunWorkspace';
 
@@ -39,6 +41,8 @@ interface Props {
   onJointHover: (name: string | null) => void;
   showCommand: boolean;
   recording: Recording | null;
+  /** The run and the checkpoint, for the name of a video. */
+  filmOf: string[];
 }
 
 /** The recorded robot, with the training logic pinned to its body. */
@@ -228,7 +232,13 @@ export function DuckView(props: Props) {
         <ReadingCard reading={reading} level={term?.params.target_height} />
       )}
       {motion && playback ? (
-        <Timeline key={motion.test} {...props} motion={motion} playback={playback} />
+        <Timeline
+          key={motion.test}
+          {...props}
+          motion={motion}
+          playback={playback}
+          stage={state === 'ready' ? stage : null}
+        />
       ) : (
         <NoMotion recording={recording} />
       )}
@@ -308,11 +318,24 @@ function NoMotion({ recording }: { recording: Recording | null }) {
   );
 }
 
-function Timeline(props: Props & { motion: Motion; playback: Playback }) {
-  const { motion, playback, scores, tests, test, onTest } = props;
+function Timeline(props: Props & { motion: Motion; playback: Playback; stage: Stage | null }) {
+  const { motion, playback, scores, tests, test, onTest, stage } = props;
   const frame = useFrame(playback);
   const playing = usePlaying(playback);
   const speed = useSpeed(playback);
+  const [filming, setFilming] = useState(false);
+  const title = (name: string) => testTitle(name, props.recording?.score?.result?.skill?.starts);
+  const film = async () => {
+    setFilming(true);
+    try {
+      const video = await stage!.makeFilm();
+      if (video) saveFile(video, filmName([...props.filmOf, title(motion.test)], video.type));
+    } catch (error) {
+      showError('下載影片')(error as Error);
+    } finally {
+      setFilming(false);
+    }
+  };
   const last = playback.frames - 1;
   const seconds = (frames: number) => (frames / playback.fps).toFixed(1);
   return (
@@ -321,6 +344,7 @@ function Timeline(props: Props & { motion: Motion; playback: Playback }) {
         variant="subtle"
         size="lg"
         aria-label={playing ? '暫停' : '播放'}
+        disabled={filming}
         onClick={() => playback.toggle()}
       >
         {playing ? <IconPlayerPauseFilled size={18} /> : <IconPlayerPlayFilled size={18} />}
@@ -331,7 +355,8 @@ function Timeline(props: Props & { motion: Motion; playback: Playback }) {
         className="run-test-select"
         allowDeselect={false}
         value={test}
-        data={tests.map((name) => ({ value: name, label: testTitle(name, props.recording?.score?.result?.skill?.starts) }))}
+        data={tests.map((name) => ({ value: name, label: title(name) }))}
+        disabled={filming}
         onChange={(name) => name && onTest(name)}
         maxDropdownHeight={420}
       />
@@ -344,6 +369,7 @@ function Timeline(props: Props & { motion: Motion; playback: Playback }) {
           min={0}
           max={last}
           value={frame}
+          disabled={filming}
           onChange={({ currentTarget }) => playback.seek(Number(currentTarget.value))}
         />
       </div>
@@ -354,10 +380,31 @@ function Timeline(props: Props & { motion: Motion; playback: Playback }) {
         variant="subtle"
         size="compact-sm"
         aria-label={`播放速度 ${speed} 倍`}
+        disabled={filming}
         onClick={() => playback.setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!)}
       >
         {speed}×
       </Button>
+      <Tooltip
+        label={
+          filming
+            ? '正在錄成影片，錄完會自動下載。按一下取消。'
+            : `下載影片：從頭播一次並錄下來，約 ${Math.ceil(playback.frames / playback.fps / speed)} 秒。視角和速度跟現在的畫面一樣。`
+        }
+        multiline
+        maw={260}
+      >
+        <ActionIcon
+          variant="subtle"
+          size="lg"
+          color={filming ? 'red' : undefined}
+          aria-label={filming ? '取消錄影' : '下載影片'}
+          disabled={!stage}
+          onClick={filming ? () => stage?.cancelFilm() : film}
+        >
+          {filming ? <IconX size={18} /> : <IconDownload size={18} />}
+        </ActionIcon>
+      </Tooltip>
     </div>
   );
 }

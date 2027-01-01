@@ -11,7 +11,7 @@ A web page for training and 3D work on your own PC. It never talks to a robot or
 - **Look back:** the code and settings of every training are saved when it starts, and two trainings can be compared.
 - **Printed parts:** turn, measure and download the parts in your 3MF and STL files. The files are never changed.
 
-Video, ONNX export and editing parts are not in it yet.
+ONNX export and editing parts are not in it yet.
 
 ## Start it
 
@@ -68,6 +68,7 @@ cd backend && uv run python -m workbench.relocate --experiments /path/to/experim
 - Each test records one of its 16 robots: the first that fell, or else the one furthest from its command. A recording ends when the body tilts by 70°, so you see it start to fall, not lie on the floor.
 - The score of a moment is what the reward function **on disk at the time of the test** returned, times the weight that the run had at that checkpoint. When a function or its settings have changed since the training, the term is marked, because the score is not the one the training saw. Terms that no longer exist have no score.
 - Click a term, its dot or a part of the robot to see what it measures. Only the term under the mouse, or the open one, has a line to the robot. A term about joints, such as 關節位置, numbers them: the list and the robot use the same numbers, and pointing at one lights up the part that it turns. Arrows compare the command (blue) with what the robot did (orange). How high a foot is comes from the shape of its sole; below 4 mm it counts as on the ground.
+- The download button at the right end of the timeline saves the recording as a video. The browser plays it once from the start and records what the camera sees, at the chosen speed, so it takes as long as the recording. Panels and labels are left out. Chrome, Edge and Safari make MP4, Firefox makes WebM. Keep the page in front meanwhile. The live simulation has no such button.
 - Click in a curve to go to the checkpoint nearest to that iteration.
 - Keys: `1` to `5` for the panels, space to play or pause, `Esc` to go back to all terms.
 - The parts of the robot come from `[robot] model` in `workbench.toml`, by default the MuJoCo model in `software/training`. Its body names must match those in the recordings.
