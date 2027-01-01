@@ -146,6 +146,26 @@ export interface paths {
         patch: operations["change_run_api_runs__run_id__patch"];
         trace?: never;
     };
+    "/api/runs/{run_id}/continuation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Continuation
+         * @description Settings of an earlier training, to continue from one of its checkpoints.
+         */
+        get: operations["get_continuation_api_runs__run_id__continuation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/metrics": {
         parameters: {
             query?: never;
@@ -562,6 +582,22 @@ export interface components {
             settings: components["schemas"]["SettingChange"][];
             /** Files */
             files: components["schemas"]["FileChange"][] | null;
+            /** Missing */
+            missing: string[];
+        };
+        /** Continuation */
+        Continuation: {
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "job" | "recorded";
+            /** Task */
+            task: string | null;
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
             /** Missing */
             missing: string[];
         };
@@ -1120,6 +1156,13 @@ export interface components {
             motions: string[];
             /** Log */
             log: string;
+            /**
+             * Previous Result
+             * @default false
+             */
+            previous_result: boolean;
+            /** Result Created At */
+            result_created_at?: string | null;
         };
         /** Section */
         Section: {
@@ -1818,6 +1861,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_continuation_api_runs__run_id__continuation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Continuation"];
+                };
             };
             /** @description Validation Error */
             422: {

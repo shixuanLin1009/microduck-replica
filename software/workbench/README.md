@@ -33,6 +33,8 @@ Try **先試跑** first: it runs 64 environments for 5 iterations with the setti
 - Each job runs as its own systemd user service, so closing the browser or restarting the workbench does not stop it. If systemd is not available it falls back to a detached process.
 - Logging out can end user services. Run `loginctl enable-linger` once if jobs should continue after you log out.
 - Stopping a job keeps the checkpoints already saved. Progress since the last one is lost.
+- Continuing from a checkpoint fills in the settings of that training. You can change them before starting.
+- Testing a checkpoint again keeps its earlier result and recordings until the new test succeeds.
 - Only reward weights you change are sent. Weights that a curriculum changes during training cannot be edited here.
 
 ## The page of a run

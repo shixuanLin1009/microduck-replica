@@ -81,6 +81,18 @@ export const fetchMetrics = (id: string, tags: string[]) =>
     }),
   );
 
+export const useContinuation = (id: string | null) =>
+  useQuery({
+    queryKey: ['runs', id, 'continuation'],
+    queryFn: () =>
+      unwrap(
+        client.GET('/api/runs/{run_id}/continuation', { params: { path: { run_id: id! } } }),
+      ),
+    enabled: id !== null,
+    // The form takes its values once, so wait for a fresh answer.
+    gcTime: 0,
+  });
+
 export function useCurrentRecipe(engine: EngineId, task: string | null) {
   const { data: engines } = useEngines();
   // A skill may only exist in another checkout, whose settings cannot be read from here.
@@ -218,6 +230,10 @@ export function useOpenViewer() {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (body: ViewerSettings) => unwrap(client.POST('/api/viewer', { body })),
+    onSuccess: async (view) => {
+      await queries.cancelQueries({ queryKey: ['viewer'] });
+      queries.setQueryData(['viewer'], view);
+    },
     onSettled: () => queries.invalidateQueries({ queryKey: ['viewer'] }),
   });
 }
@@ -228,6 +244,11 @@ export function useCloseViewer() {
     mutationFn: async () => {
       const { error } = await client.POST('/api/viewer/close');
       if (error) throw new Error(errorMessage(error));
+    },
+    // An answer from before the view closed must not bring it back.
+    onSuccess: async () => {
+      await queries.cancelQueries({ queryKey: ['viewer'] });
+      queries.setQueryData(['viewer'], null);
     },
     onSettled: () => queries.invalidateQueries({ queryKey: ['viewer'] }),
   });
@@ -254,16 +275,19 @@ export function useAddScore() {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (body: Schemas['ScoreSettings']) => unwrap(client.POST('/api/scores', { body })),
-    onSuccess: (_, { checkpoint: { run_id, file } }) => {
-      queries.removeQueries({ queryKey: ['scores', run_id, file] }); // the old recordings
-      return queries.invalidateQueries({ queryKey: ['scores'], exact: true });
-    },
+    // Earlier recordings stay until the new test succeeds. Their query key changes with the result.
+    onSuccess: () => queries.invalidateQueries({ queryKey: ['scores'], exact: true }),
   });
 }
 
-export const useMotion = (id: string, file: string | null, test: string | null) =>
+export const useMotion = (
+  id: string,
+  file: string | null,
+  test: string | null,
+  version?: string | null,
+) =>
   useQuery({
-    queryKey: ['scores', id, file, test],
+    queryKey: ['scores', id, file, test, version ?? null],
     queryFn: () =>
       unwrap(
         client.GET('/api/scores/{run_id}/{file}/motions/{test}', {

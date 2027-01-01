@@ -4,6 +4,7 @@ Isaac Lab runs use the workbench's own program (``isaac/arena.py``), which also 
 mjlab runs use mjlab's play program, which has its own controls in the picture.
 """
 
+import json
 import socket
 import threading
 import time
@@ -21,7 +22,7 @@ from .engines import (
     run_environment,
     viser_problem,
 )
-from .launcher import STOP_TIMEOUT_S, Launcher, log_tail, write_spec
+from .launcher import STOP_TIMEOUT_S, Launcher, LaunchPending, log_tail, write_spec
 from .recipe import Recipes
 from .runs import RunLibrary
 
@@ -241,6 +242,12 @@ class Viewer:
                 handle = self._launcher.start("viewer", self._dir)
             except OSError as error:
                 raise SettingsError(f"無法啟動 3D 播放：{error}") from None
+            except LaunchPending as error:
+                # Keep the known systemd unit so the view can still be closed.
+                known = json.loads((self._dir / "launch.json").read_text(encoding="utf-8"))
+                if not known.get("handle"):
+                    raise SettingsError(f"無法確認 3D 播放是否已啟動：{error}") from None
+                handle = str(known["handle"])
             state = _State(
                 settings=settings, handle=handle, port=port, started_at=datetime.now(UTC)
             )
