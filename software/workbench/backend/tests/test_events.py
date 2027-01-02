@@ -1,8 +1,10 @@
 import math
 
+import pytest
 from fake_train import write_scalars
 
-from workbench.events import ScalarStore, Series, downsample
+from workbench import events
+from workbench.events import ScalarFile, ScalarStore, Series, downsample
 
 
 def test_reads_only_complete_records_and_continues(tmp_path):
@@ -40,6 +42,68 @@ def test_quick_and_full_decoding_agree(tmp_path):
     assert list(found["b"].values) == [1.5] * len(steps)
     assert list(found[long_tag].steps) == [step for step in steps for _ in range(2)]
     assert list(found[long_tag].values) == [v for step in steps for v in (-step, 7.0)]
+
+
+@pytest.fixture
+def table(tmp_path):
+    """A training's file with everything that breaks its regular rows, and its true content."""
+    path, truth = tmp_path / "events.out.tfevents.1.pc.1.0", {}
+    tags = ["Loss/value", "Performance/collection_time", "Episode_Reward/" + "x" * 200]
+    with path.open("wb") as stream:
+        for iteration in range(700):
+            step = iteration + 16_000 if iteration < 600 else iteration  # more, then fewer digits
+            row = {tag: math.sin(iteration * (i + 1)) for i, tag in enumerate(tags)}
+            if iteration == 50:
+                del row[tags[1]]  # a value is missing once
+            if iteration > 300:
+                row["Loss/valuf"] = iteration  # a new tag of a known length
+            if iteration == 400:
+                row = dict(reversed(row.items()))
+            for tag, value in row.items():
+                write_scalars(stream, step + (tag == tags[2]), {tag: value})
+                truth.setdefault(tag, []).append((step + (tag == tags[2]), value))
+            if iteration == 500:
+                write_scalars(stream, step, {tags[0]: 1.0, tags[1]: 2.0})  # two in one record
+                truth[tags[0]].append((step, 1.0))
+                truth[tags[1]].append((step, 2.0))
+    return path, truth
+
+
+def check(found, truth):
+    assert found.keys() == truth.keys()
+    for tag, points in truth.items():
+        assert list(found[tag].steps) == [step for step, _ in points]
+        assert list(found[tag].values) == pytest.approx([value for _, value in points], abs=1e-6)
+
+
+@pytest.mark.parametrize("block", [64, 1000, 4096, 4 * 1024 * 1024])
+def test_rows_are_read_like_single_records(table, block, monkeypatch):
+    monkeypatch.setattr(events, "_BLOCK", block)
+    path, truth = table
+    file = ScalarFile(path)
+    check(file.read(), truth)
+    assert file.offset == path.stat().st_size
+
+
+def test_growing_file(table, tmp_path):
+    path, truth = table
+    data = path.read_bytes()
+    growing = tmp_path / "growing"
+    file = ScalarFile(growing)
+    for end in [*range(0, len(data), 7919), len(data)]:
+        growing.write_bytes(data[:end])
+        file.refresh()
+    check(file.read(), truth)
+
+
+def test_most_records_are_read_as_rows(table, monkeypatch):
+    """Reading record by record is about 20 times slower."""
+    single = []
+    split = events._split
+    monkeypatch.setattr(events, "_split", lambda record: (single.append(1), split(record))[1])
+    path, truth = table
+    ScalarFile(path).refresh()
+    assert len(single) < 0.05 * sum(map(len, truth.values()))
 
 
 def test_damaged_file_keeps_what_was_read(tmp_path):
