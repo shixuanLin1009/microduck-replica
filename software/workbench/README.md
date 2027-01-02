@@ -168,6 +168,8 @@ cd frontend && npm test && npm run build
 CHROMIUM=/path/to/chromium npm run e2e     # the whole app in a browser, with a stand-in trainer
 ```
 
+The rules for colours, text and layout are in `frontend/DESIGN.md`.
+
 For page development, run `./start.sh` and, in a second terminal, `npm run dev` in `frontend/`.
 
 ## What has been verified (2026-12-25)

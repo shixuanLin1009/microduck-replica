@@ -1,10 +1,11 @@
-import { AppShell, Badge, Burger, Button, Group, NavLink, Text } from '@mantine/core';
+import { AppShell, Badge, Box, Burger, Button, Group, NavLink, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { IconApps, IconChartLine, IconCube, IconHome, IconListDetails, IconPlus, IconWorldCog } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link, Outlet, useLocation, useMatch } from 'react-router';
 
 import { isActive, useJobs, useMenu } from '../api/client';
+import { StatusBadge } from './common';
 
 const PAGES = [
   { to: '/home', label: '總覽', icon: IconHome },
@@ -40,7 +41,7 @@ export function Layout() {
               size="sm"
               aria-label="選單"
             />
-            <Text fw={700} className="nowrap" visibleFrom={run ? 'lg' : undefined}>
+            <Text fw={600} className="nowrap" visibleFrom={run ? 'lg' : undefined}>
               🦆 <Text span inherit visibleFrom="xs">MicroDuck </Text>工作台
             </Text>
           </Group>
@@ -48,15 +49,17 @@ export function Layout() {
           <Group gap="sm" wrap="nowrap">
             {isError && <Badge color="red" style={{ flexShrink: 0 }}>後端離線</Badge>}
             {active && (
-              <Badge component={Link} to={`/jobs/${active.id}`} visibleFrom={run ? 'sm' : undefined} style={{ cursor: 'pointer', flexShrink: 0 }}>
-                訓練中
-              </Badge>
+              <Box component={Link} to={`/jobs/${active.id}`} visibleFrom={run ? 'sm' : undefined} className="status-link">
+                <StatusBadge status={active.status} />
+              </Box>
             )}
-            {!run && (
+            {!run && pathname !== '/new' && (
               <Button
                 component={Link}
                 to="/new"
                 size="xs"
+                // The pages of a job and of a comparison have a main button of their own.
+                variant={pathname.startsWith('/jobs') ? 'default' : 'filled'}
                 leftSection={<IconPlus size={16} />}
                 style={{ flexShrink: 0 }}
               >
@@ -88,7 +91,9 @@ export function Layout() {
         )}
       </AppShell.Navbar>
       <AppShell.Main>
-        <Outlet context={slot} />
+        <div className={run ? undefined : 'page'}>
+          <Outlet context={slot} />
+        </div>
       </AppShell.Main>
     </AppShell>
   );

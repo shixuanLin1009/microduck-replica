@@ -63,8 +63,8 @@ export function MetricChart(props: {
 
   useEffect(() => {
     const dark = scheme === 'dark';
-    const text = dark ? '#9c9c9c' : '#666666';
-    const grid = dark ? '#444444' : '#ececec';
+    const text = dark ? '#8a8f98' : '#62666d';
+    const grid = dark ? '#2b2d33' : '#e8e9ec';
     chart.current?.setOption(
       {
         animation: false,
@@ -93,9 +93,9 @@ export function MetricChart(props: {
         tooltip: {
           trigger: 'axis',
           confine: true,
-          backgroundColor: dark ? '#242424' : '#ffffff',
+          backgroundColor: dark ? '#1a1b1e' : '#ffffff',
           borderColor: grid,
-          textStyle: { color: dark ? '#efefef' : '#191919', fontSize: 12 },
+          textStyle: { color: dark ? '#f7f8f8' : '#16171a', fontSize: 12 },
           formatter: (items: { axisValue: number; marker: string; seriesName: string; data: [number, number | null] }[]) =>
             [
               axis
@@ -117,7 +117,7 @@ export function MetricChart(props: {
                   silent: true,
                   symbol: 'none',
                   label: { show: false },
-                  lineStyle: { color: dark ? '#efefef' : '#191919', type: 'solid', width: 1.5 },
+                  lineStyle: { color: dark ? '#f7f8f8' : '#16171a', type: 'solid', width: 1.5 },
                   data: [{ xAxis: marker }],
                 }
               : undefined,

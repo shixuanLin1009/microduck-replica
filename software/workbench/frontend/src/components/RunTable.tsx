@@ -29,7 +29,7 @@ function runColumns(result: (id: string) => Summary | null | undefined): Column[
       accessor: 'name',
       title: '名稱',
       render: (run) => (
-        <Anchor component={Link} to={`/runs/${run.id}`} size="sm" fw={600}>
+        <Anchor component={Link} to={`/runs/${run.id}`} size="sm" fw={500} c="bright">
           {run.name}
         </Anchor>
       ),
@@ -167,6 +167,8 @@ export function RunTable(props: {
   return (
     <DataTable
       {...common}
+      withTableBorder
+      borderRadius="md"
       columns={shown.columns.map((column) => ({ ...column, sortable: true }))}
       sortStatus={sort}
       onSortStatusChange={(next) =>

@@ -177,7 +177,7 @@ function RewardList(props: Props) {
       {scores && playback ? (
         <Group gap="xl">
           <div>
-            <Text size="xl" fw={700} className="tabular" lh={1.2}>
+            <Text size="xl" fw={600} className="tabular" lh={1.2}>
               <Value values={scores.total} playback={playback} digits={1} />
             </Text>
             <Text size="xs" c="dimmed">
@@ -280,7 +280,7 @@ function RewardPage(props: Props & { term: Reward }) {
   return (
     <>
       <div>
-        <Text size="lg" fw={700}>
+        <Text size="lg" fw={600}>
           {termTitle(term.name)}
         </Text>
         <TermNames name={term.name} />
@@ -313,7 +313,7 @@ function RewardPage(props: Props & { term: Reward }) {
 function Number({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <Text size="xl" fw={700} lh={1.2} className="tabular">
+      <Text size="xl" fw={600} lh={1.2} className="tabular">
         {children}
       </Text>
       <Text size="xs" c="dimmed">

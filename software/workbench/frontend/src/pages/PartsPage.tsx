@@ -121,7 +121,7 @@ function PartRow(props: { part: Part; url: string; active: boolean; onClick: () 
       onClick={onClick}
       aria-pressed={active}
       p={6}
-      bg={active ? 'var(--mantine-primary-color-light)' : undefined}
+      bg={active ? 'var(--selected)' : undefined}
       style={{ borderRadius: 8 }}
     >
       <Group wrap="nowrap" gap="sm">

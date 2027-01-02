@@ -5,6 +5,7 @@ import type { Schemas } from '../../api/client';
 import { formatPercent } from '../../lib/metrics';
 import { isWalking, pushName, type ScoreResult, SIDES, skillMetrics, sortTests, testTitle, WALKS } from '../../lib/tests';
 import { formatTime } from '../../lib/time';
+import { Stat } from '../common';
 import type { Recording } from './RunWorkspace';
 
 /** For results from before the task package had a note of its own. */
@@ -99,10 +100,10 @@ function SkillResults(props: {
   const { skill, motions, test, onTest } = props;
   return (
     <>
-      <Tile label="成功的比例" value={formatPercent(skill.success_rate)} />
+      <Stat label="成功的比例" value={formatPercent(skill.success_rate)} />
       <SimpleGrid cols={2} spacing="xs">
         {skillMetrics(skill).map(({ title, value }) => (
-          <Tile key={title} label={title} value={value} />
+          <Stat key={title} label={title} value={value} />
         ))}
       </SimpleGrid>
       <div>
@@ -136,10 +137,10 @@ function Results(props: {
   return (
     <>
       <SimpleGrid cols={2} spacing="xs">
-        <Tile label="平均速度誤差" value={`${number(summary.speed_error)} m/s`} />
-        <Tile label="平均轉向誤差" value={`${number(summary.turn_error)} rad/s`} />
-        <Tile label="走路時跌倒" value={formatPercent(summary.walk_fall_rate!)} />
-        <Tile label="被推後沒有跌倒" value={formatPercent(1 - summary.push_fall_rate!)} />
+        <Stat label="平均速度誤差" value={`${number(summary.speed_error)} m/s`} />
+        <Stat label="平均轉向誤差" value={`${number(summary.turn_error)} rad/s`} />
+        <Stat label="走路時跌倒" value={formatPercent(summary.walk_fall_rate!)} />
+        <Stat label="被推後沒有跌倒" value={formatPercent(1 - summary.push_fall_rate!)} />
       </SimpleGrid>
       <div>
         <Heading title="有沒有照指令走" note={motions.length > 0 ? '點一項就播放' : undefined} />
@@ -239,18 +240,5 @@ function FallRate({ value, short }: { value: number; short?: boolean }) {
     <span className="run-fall" data-level={color}>
       {short ? formatPercent(value) : value === 0 ? '沒有跌倒' : `${formatPercent(value)} 跌倒`}
     </span>
-  );
-}
-
-function Tile({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <Text size="xs" c="dimmed">
-        {label}
-      </Text>
-      <Text size="lg" fw={600} className="tabular">
-        {value}
-      </Text>
-    </div>
   );
 }

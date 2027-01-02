@@ -1,8 +1,8 @@
-import { Badge, Group, Stack, Text, Title } from '@mantine/core';
+import { Anchor, Group, Stack, Text, Title } from '@mantine/core';
 import { Link } from 'react-router';
 
 import { type EngineId, useCurrentRecipe, useRunRecipe } from '../api/client';
-import { Loaded, ReadingCode } from '../components/common';
+import { Loaded, ReadingCode, StatusBadge } from '../components/common';
 import { RecipeView } from '../components/RecipeView';
 import { SourcePicker } from '../components/SourcePicker';
 
@@ -32,10 +32,10 @@ function OfRun({ runId, live }: { runId: string; live: boolean }) {
   return (
     <>
       <Group gap="xs">
-        {live && <Badge>訓練中</Badge>}
-        <Text size="sm" component={Link} to={`/runs/${runId}`} c="blue">
+        {live && <StatusBadge status="running" />}
+        <Anchor size="sm" component={Link} to={`/runs/${runId}`}>
           看這筆訓練的曲線和保存的程式碼
-        </Text>
+        </Anchor>
       </Group>
       <Loaded query={query}>{(recipe) => <RecipeView recipe={recipe} />}</Loaded>
     </>

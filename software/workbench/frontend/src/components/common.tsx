@@ -7,12 +7,12 @@ import { type EngineId, errorMessage, isActive, type Job, type Run, useStopJob }
 import { FRAMEWORKS, physicsPlain, simulatorPlain, UNKNOWN } from '../lib/runs';
 
 const STATUS: Record<Job['status'], { label: string; color: string }> = {
-  queued: { label: '排隊中', color: 'gray' },
-  running: { label: '訓練中', color: 'blue' },
-  stopping: { label: '停止中', color: 'yellow' },
-  completed: { label: '完成', color: 'green' },
-  stopped: { label: '已停止', color: 'gray' },
-  failed: { label: '失敗', color: 'red' },
+  queued: { label: '排隊中', color: 'gray.5' },
+  running: { label: '訓練中', color: 'indigo.5' },
+  stopping: { label: '停止中', color: 'yellow.5' },
+  completed: { label: '完成', color: 'green.5' },
+  stopped: { label: '已停止', color: 'gray.5' },
+  failed: { label: '失敗', color: 'red.5' },
 };
 
 export function StatusBadge({ status }: { status: Job['status'] }) {
@@ -20,7 +20,9 @@ export function StatusBadge({ status }: { status: Job['status'] }) {
   return (
     <Badge
       color={color}
-      variant="light"
+      variant="dot"
+      className="status"
+      data-status={status}
       style={{ flexShrink: 0 }}
       styles={{ label: { overflow: 'visible' } }}
     >
@@ -35,10 +37,8 @@ function Label(props: { text: string; color: string; plain: string }) {
     <Tooltip label={props.plain} multiline maw={300} events={{ hover: true, focus: true, touch: true }}>
       <Badge
         color={props.color}
-        variant="light"
-        size="sm"
-        tt="none"
-        fw={500}
+        variant="dot"
+        className="status"
         style={{ flexShrink: 0 }}
         styles={{ label: { overflow: 'visible' } }}
       >
@@ -55,29 +55,45 @@ export function FrameworkBadge({ engine, name = '' }: { engine: EngineId; name?:
   return (
     <Label
       text={label}
-      color="blue"
+      color="blue.5"
       plain={`訓練框架：執行強化學習。${plain}${copied ? '名稱裡的 mjlab 是指獎勵設定照 mjlab 版。' : ''}`}
     />
   );
 }
 
 export function SimulatorBadge({ world }: { world: Run['world'] }) {
-  return <Label text={world.simulator ?? UNKNOWN} color="teal" plain={simulatorPlain(world)} />;
+  return <Label text={world.simulator ?? UNKNOWN} color="teal.5" plain={simulatorPlain(world)} />;
 }
 
 export function PhysicsBadge({ world }: { world: Run['world'] }) {
-  return <Label text={world.physics_engine ?? UNKNOWN} color="violet" plain={physicsPlain(world)} />;
+  return <Label text={world.physics_engine ?? UNKNOWN} color="violet.5" plain={physicsPlain(world)} />;
 }
 
 export function Section(props: { title: ReactNode; right?: ReactNode; children: ReactNode }) {
   return (
     <Card withBorder>
-      <Group justify="space-between" mb="sm">
-        <Text fw={600}>{props.title}</Text>
+      <Group justify="space-between" mb="sm" mih={30}>
+        <Text size="sm" fw={600}>
+          {props.title}
+        </Text>
         {props.right}
       </Group>
       {props.children}
     </Card>
+  );
+}
+
+/** One number with its name above it. */
+export function Stat({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div>
+      <Text size="xs" c="dimmed">
+        {label}
+      </Text>
+      <Text size="lg" fw={600} className="tabular">
+        {value}
+      </Text>
+    </div>
   );
 }
 

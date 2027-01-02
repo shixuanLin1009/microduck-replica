@@ -12,7 +12,7 @@ function JobRow({ job }: { job: Job }) {
   return (
     <Group justify="space-between" wrap="nowrap">
       <Stack gap={0} style={{ minWidth: 0 }}>
-        <Anchor component={Link} to={`/jobs/${job.id}`} size="sm" fw={600} truncate>
+        <Anchor component={Link} to={`/jobs/${job.id}`} size="sm" fw={500} c="bright" truncate>
           {job.name}
         </Anchor>
         <Group gap={6} wrap="nowrap">
@@ -40,7 +40,6 @@ export function HomePage() {
   const training = jobs.data?.find(isActive)?.run_id;
   return (
     <Stack>
-      <SystemPanel />
       <Loaded query={jobs}>
         {(all) => {
           const active = all.find(isActive);
@@ -56,7 +55,7 @@ export function HomePage() {
                 {active ? (
                   <Stack gap="xs">
                     <Group gap="xs">
-                      <Anchor component={Link} to={`/jobs/${active.id}`} fw={600}>
+                      <Anchor component={Link} to={`/jobs/${active.id}`} fw={600} c="bright">
                         {active.name}
                       </Anchor>
                       <FrameworkBadge engine={active.settings.engine} />
@@ -90,6 +89,7 @@ export function HomePage() {
           );
         }}
       </Loaded>
+      <SystemPanel />
       <Section
         title="最近的訓練紀錄"
         right={
