@@ -87,6 +87,8 @@ def timed(targets: dict[str, tuple[object, str]], totals: dict[str, list[float]]
             totals[name].append(time.perf_counter() - start)
             return result
 
+        if hasattr(function, "reset"):  # a term with a state is an object, which its manager resets
+            call.reset = function.reset
         return call
 
     before = [(owner, attribute, getattr(owner, attribute)) for owner, attribute in targets.values()]
@@ -165,9 +167,10 @@ def measure_solver(runner, steps: int = 48) -> dict[str, float]:
 
 
 def measure_kernels(runner, steps: int = 12) -> list[dict]:
-    """GPU time per kernel with the step graph switched off, since Warp can't look into a graph."""
+    """GPU time per kernel with the graphs switched off, since Warp can't look into a graph."""
     backend = runner.env.unwrapped.sim.backend_manager.backend
     backend.capture, backend.graphs = None, {}
+    inverse_weights.use_graph = False
     with torch.inference_mode():
         rollout(runner, 2)
         wp.timing_begin(cuda_filter=wp.TIMING_KERNEL)

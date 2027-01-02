@@ -11,12 +11,18 @@ weight from it. The results are the same up to rounding; ``tests/test_inverse_we
 them with the original. It applies to models whose inertia is stored in dense blocks, as for this
 robot, and hands every other model to the original.
 
+The launches that are left are recorded once and replayed as a graph, as Isaac Lab does with the
+physics step: otherwise Python prepares each of them again at every call.
+
 ``set_const_0`` follows mujoco_warp/_src/set_const.py (Apache-2.0, Copyright 2025 The Newton Developers).
 """
 
+import contextlib
+import gc
 import hashlib
 import inspect
 import logging
+import operator
 
 import mujoco_warp
 import numpy as np
@@ -29,6 +35,7 @@ logger = logging.getLogger(__name__)
 original_set_const_0 = original.set_const_0
 # The version this replaces. Another one may compute more, so it is then left alone.
 ORIGINAL_SHA256 = "abdb921f9856feb333d4e2bf06262ec9c87e6d99d3e8d07c17ece3d94ade2d37"
+use_graph = True  # off only to look at the single kernels, which a graph hides
 
 
 @wp.kernel(enable_backward=False)
@@ -149,6 +156,14 @@ def _blocks(m: types.Model) -> tuple[wp.array, wp.array] | None:
     return found or None
 
 
+class _Recording:
+    """The launches for one model and its data as a graph, and the arrays it was recorded with."""
+
+    def __init__(self):
+        self.parts = []  # also keeps the arrays alive that the graph points to
+        self.graph = None
+
+
 def set_const_0(m: types.Model, d: types.Data, restore: bool = True) -> None:
     """Compute what depends on ``qpos0``; same contract as ``mujoco_warp.set_const_0``."""
     # Tendons, mocap bodies and adhesion would only repeat the original here; this robot has none.
@@ -156,6 +171,39 @@ def set_const_0(m: types.Model, d: types.Data, restore: bool = True) -> None:
     if blocks is None:
         original_set_const_0(m, d, restore)
         return
+    device = d.qpos.device
+    if not use_graph or device.is_capturing:
+        _compute(m, d, restore, blocks)
+        return
+    recording = getattr(m, "_set_const_0_recording", None)
+    if recording is None:
+        recording = m._set_const_0_recording = _Recording()
+    parts = [restore, *vars(m.opt).values(), *vars(m).values(), *vars(d).values()]
+    if len(parts) != len(recording.parts) or not all(map(operator.is_, parts, recording.parts)):
+        # Another array needs another graph. Setting up a simulation replaces a few, so record at the next call.
+        recording.parts, recording.graph = parts, None
+        _compute(m, d, restore, blocks)
+        return
+    if recording.graph is None:
+        recording.graph = _record(device, lambda: _compute(m, d, restore, blocks))
+    wp.capture_launch(recording.graph)
+
+
+def _record(device: wp.Device, function) -> wp.Graph:
+    """Like Isaac Lab's ``capture_graph``: on a stream of its own, and no garbage collection meanwhile."""
+    stream = wp.ScopedStream(wp.Stream(device)) if device.is_cuda else contextlib.nullcontext()
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        with stream, wp.ScopedCapture(device=device) as capture:
+            function()
+    finally:
+        if collecting:
+            gc.enable()
+    return capture.graph
+
+
+def _compute(m: types.Model, d: types.Data, restore: bool, blocks: tuple[wp.array, wp.array]) -> None:
     qpos = wp.clone(d.qpos)
     wp.launch(original._copy_qpos0_to_qpos, dim=(d.nworld, m.nq), inputs=[m.qpos0], outputs=[d.qpos])
     _update_position(m, d)

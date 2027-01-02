@@ -78,6 +78,38 @@ def test_equals_original(source, monkeypatch):
         np.testing.assert_array_equal(getattr(d2, name).numpy(), getattr(d1, name).numpy(), err_msg=name)
 
 
+def test_replay_equals_computing(monkeypatch):
+    """The third call replays a graph: it must see new values in the arrays, and new arrays."""
+    mjm = robot_spec().compile()
+    (m1, d1), (m2, d2) = randomized(mjm), randomized(mjm)
+    computed, compute = [], fast._compute
+    monkeypatch.setattr(fast, "_compute", lambda *a: (computed.append(1), compute(*a)))
+
+    def compare():
+        fast.set_const_0(m2, d2)
+        compute(m1, d1, True, fast._blocks(m1))
+        for name in OUTPUTS:
+            np.testing.assert_array_equal(getattr(m2, name).numpy(), getattr(m1, name).numpy(), err_msg=name)
+        for name in STATE:
+            np.testing.assert_array_equal(getattr(d2, name).numpy(), getattr(d1, name).numpy(), err_msg=name)
+
+    compare()  # computes
+    compare()  # records and replays
+    for scale in (1.1, 1.2):
+        before = m2.body_invweight0.numpy().copy()
+        for m, d in ((m1, d1), (m2, d2)):
+            m.body_mass.assign(m.body_mass.numpy() * scale)
+            d.qpos.assign(d.qpos.numpy() + 0.01)
+        compare()
+        assert np.ptp(before - m2.body_invweight0.numpy()) > 0
+    assert len(computed) == 2
+    for m in (m1, m2):
+        m.dof_armature = wp.array(m.dof_armature.numpy() * 2, dtype=float)
+    compare()
+    compare()
+    assert len(computed) == 4
+
+
 def test_few_launches(monkeypatch):
     """The point of it: the number of launches must not grow with bodies and joints."""
     m, d = randomized(robot_spec().compile())
