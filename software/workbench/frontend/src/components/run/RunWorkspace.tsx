@@ -495,6 +495,7 @@ function HeaderBar(props: {
           variant="default"
           size="xs"
           visibleFrom="md"
+          style={{ flexShrink: 0 }}
         >
           從這裡接續
         </Button>
@@ -510,13 +511,14 @@ function HeaderBar(props: {
           {busy ? <Loader size="xs" color="white" /> : <IconDeviceGamepad2 size={20} />}
         </ActionIcon>
       ) : live ? (
-        <Button size="xs" color="red" onClick={stopLive} loading={close.isPending}>
+        <Button size="xs" color="red" style={{ flexShrink: 0 }} onClick={stopLive} loading={close.isPending}>
           結束操控
         </Button>
       ) : (
         <Tooltip label={liveHint} multiline maw={260}>
           <Button
             size="xs"
+            style={{ flexShrink: 0 }}
             leftSection={<IconDeviceGamepad2 size={16} />}
             data-disabled={!checkpoint || !task || undefined}
             onClick={() => checkpoint && task && startLive()}

@@ -10,7 +10,6 @@ import {
   Stack,
   Table,
   Text,
-  useComputedColorScheme,
 } from '@mantine/core';
 import { type ReactNode, useState } from 'react';
 
@@ -30,13 +29,12 @@ import {
 } from '../lib/terms';
 import { CodeBlock, CodePlace, OtherCheckout } from './CodePlace';
 import { Section } from './common';
-import { SERIES_COLORS } from './MetricChart';
 import { PlainTerm, TermNames } from './Plain';
 
 const KINDS = {
-  reward: { title: '獎勵項（Reward）', color: 0 },
-  penalty: { title: '懲罰項（Penalty）', color: 1 },
-  off: { title: '未啟用（權重為 0）', color: 0 },
+  reward: { title: '獎勵項（Reward）', color: 'var(--reward)' },
+  penalty: { title: '懲罰項（Penalty）', color: 'var(--penalty)' },
+  off: { title: '未啟用（權重為 0）', color: 'var(--reward)' },
 };
 
 const SECTIONS: Record<string, { title: string; note: string }> = {
@@ -220,7 +218,6 @@ function Rewards({ recipe }: { recipe: Recipe }) {
 }
 
 function RewardRow({ term, measure, largest }: { term: Reward; measure: Measure; largest: number }) {
-  const scheme = useComputedColorScheme('light');
   const value = points(term, measure);
   const last = term.stages?.at(-1)?.value;
   return (
@@ -237,7 +234,7 @@ function RewardRow({ term, measure, largest }: { term: Reward; measure: Measure;
         {value !== 0 && <span
           style={{
             width: `${(100 * Math.abs(value)) / largest}%`,
-            background: SERIES_COLORS[scheme][KINDS[term.kind].color],
+            background: KINDS[term.kind].color,
           }}
         />}
       </div>

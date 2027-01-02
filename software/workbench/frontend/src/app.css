@@ -1,12 +1,106 @@
+/* What the colours and sizes are for is in DESIGN.md. */
+:root {
+  --canvas: light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-8));
+  --inset: light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-8));
+  --selected: light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-5));
+  /* The same two on every page. */
+  --reward: light-dark(#087f5b, #38d9a9);
+  --penalty: light-dark(#c2410c, #f0915a);
+}
+
+/* Cards lie on the page, and the menu is part of the page. */
+body,
+.mantine-AppShell-header,
+.mantine-AppShell-navbar,
+.mantine-AppShell-main {
+  background: var(--canvas);
+}
+
+/* Tables and charts on a card have its colour. */
+.mantine-Card-root {
+  background: var(--mantine-color-body);
+}
+
+.page {
+  max-width: 1600px;
+  margin-inline: auto;
+}
+
+.mantine-AppShell-navbar .mantine-NavLink-root {
+  min-height: 34px;
+  padding-block: 6px;
+  margin-bottom: 2px;
+  color: light-dark(var(--mantine-color-gray-7), var(--mantine-color-dark-1));
+  border-radius: 6px;
+}
+
+.mantine-AppShell-navbar .mantine-NavLink-root:hover {
+  background: light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6));
+}
+
+.mantine-AppShell-navbar .mantine-NavLink-root[data-active] {
+  font-weight: 600;
+  color: var(--mantine-color-text);
+  background: var(--selected);
+}
+
+/* A state or a kind: a coloured dot and plain text. */
+.status {
+  color: light-dark(var(--mantine-color-gray-7), var(--mantine-color-dark-1));
+  background: none;
+  border-color: var(--mantine-color-default-border);
+}
+
+.status[data-status='running']::before {
+  animation: status-pulse 2s ease-in-out infinite;
+}
+
+.status-link {
+  display: flex;
+  flex-shrink: 0;
+  text-decoration: none;
+  border-radius: 999px;
+}
+
+.status-link .status {
+  cursor: pointer;
+}
+
+@keyframes status-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status::before {
+    animation: none !important;
+  }
+}
+
+.mantine-Accordion-item {
+  background: var(--mantine-color-body);
+}
+
+.mantine-Table-th {
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+  color: var(--mantine-color-dimmed);
+}
+
+.mantine-Table-td {
+  font-variant-numeric: tabular-nums;
+}
+
 .log {
   height: 60vh;
   overflow: auto;
   margin: 0;
   padding: 12px;
-  font: 12px/1.5 ui-monospace, "DejaVu Sans Mono", monospace;
+  font: 12px/1.5 var(--mantine-font-family-monospace);
   white-space: pre;
   border-radius: var(--mantine-radius-md);
-  background: light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-8));
+  background: var(--inset);
   border: 1px solid var(--mantine-color-default-border);
 }
 
@@ -33,8 +127,8 @@
 .patch {
   margin: 0;
   padding: 8px;
-  font: 12px/1.5 ui-monospace, "DejaVu Sans Mono", monospace;
-  background: light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-8));
+  font: 12px/1.5 var(--mantine-font-family-monospace);
+  background: var(--inset);
 }
 
 .patch-head {
@@ -91,11 +185,11 @@
 
 /* One run: the 3D picture fills the page, with the data in a panel over its left side. */
 .run {
-  --run-good: light-dark(#087f5b, #38d9a9);
-  --run-bad: light-dark(#c2410c, #f0915a);
+  --run-good: var(--reward);
+  --run-bad: var(--penalty);
   --run-fair: light-dark(#8a5a00, #ffd43b);
   --run-card: light-dark(#fff, var(--mantine-color-dark-7));
-  --run-hover: light-dark(var(--mantine-color-teal-0), var(--mantine-color-dark-6));
+  --run-hover: light-dark(var(--mantine-color-gray-1), var(--mantine-color-dark-6));
   --run-border: 1px solid var(--mantine-color-default-border);
   position: relative;
   height: calc(100dvh - 56px);
@@ -305,7 +399,8 @@
 }
 
 .run-rail button[aria-current='true'] {
-  color: #fff;
+  font-weight: 600;
+  color: var(--mantine-color-text);
 }
 
 .run-rail-mark {
@@ -314,7 +409,7 @@
   left: 4px;
   width: calc(100% - 8px);
   height: 58px;
-  background: var(--mantine-primary-color-filled);
+  background: var(--selected);
   border-radius: var(--mantine-radius-md);
   transform: translateY(calc(var(--place) * 58px));
   transition: transform 0.2s ease-out;
@@ -376,7 +471,7 @@
 }
 
 .run-row[aria-pressed='true'] {
-  box-shadow: inset 0 0 0 1.5px var(--run-good);
+  box-shadow: inset 0 0 0 1.5px var(--mantine-primary-color-filled);
 }
 
 .run-row:disabled {
@@ -397,7 +492,7 @@
 }
 
 .run-test > svg {
-  color: var(--run-good);
+  color: var(--mantine-color-anchor);
 }
 
 .run-test:disabled > svg {
@@ -547,7 +642,7 @@
 }
 
 .run-track:focus-within {
-  outline: 2px solid var(--run-good);
+  outline: 2px solid var(--mantine-primary-color-filled);
 }
 
 .run-track > svg,
@@ -680,7 +775,7 @@
   }
 
   .run-rail button[aria-current='true'] {
-    background: var(--mantine-primary-color-filled);
+    background: var(--selected);
   }
 
   .run-rail-mark {

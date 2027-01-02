@@ -3,6 +3,7 @@ import { Group, Progress, Stack, Text } from '@mantine/core';
 import { type Job, useRun } from '../api/client';
 import { formatNumber } from '../lib/metrics';
 import { formatDuration } from '../lib/time';
+import { Stat } from './common';
 
 /** Iterations done, latest reward and an estimate of the time left. */
 export function JobProgress({ job }: { job: Job }) {
@@ -28,19 +29,28 @@ export function JobProgress({ job }: { job: Job }) {
                 continued ? '（接續檢查點）' : ` / ${total.toLocaleString('en-US')}`
               }`}
         </Text>
-        <Text size="sm" c="dimmed">
-          經過時間：{formatDuration(job.started_at, job.ended_at)}
-          {live &&
-            left !== null &&
-            `，約剩 ${formatDuration(new Date(0).toISOString(), new Date(left).toISOString())}`}
-        </Text>
+        {done !== null && (
+          <Text size="sm" fw={600} className="tabular">
+            {Math.floor((done / total) * 100)}%
+          </Text>
+        )}
       </Group>
       {done !== null && <Progress value={(done / total) * 100} aria-label="訓練進度" />}
-      {run?.iteration != null && (
-        <Text size="sm" c="dimmed">
-          平均獎勵 {formatNumber(run.reward)}・回合長度 {formatNumber(run.episode_length)}
-        </Text>
-      )}
+      <Group gap="8px 32px" mt={6}>
+        {run?.iteration != null && (
+          <>
+            <Stat label="平均獎勵" value={formatNumber(run.reward)} />
+            <Stat label="回合長度" value={formatNumber(run.episode_length)} />
+          </>
+        )}
+        <Stat label="經過時間" value={formatDuration(job.started_at, job.ended_at)} />
+        {live && left !== null && (
+          <Stat
+            label="約剩"
+            value={formatDuration(new Date(0).toISOString(), new Date(left).toISOString())}
+          />
+        )}
+      </Group>
     </Stack>
   );
 }

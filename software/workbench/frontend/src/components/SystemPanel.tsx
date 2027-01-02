@@ -7,14 +7,14 @@ function Meter(props: { label: string; value: string; percent: number | null; no
   return (
     <Stack gap={4}>
       <Group justify="space-between" gap="xs">
-        <Text size="sm" c="dimmed">
+        <Text size="xs" c="dimmed">
           {props.label}
         </Text>
-        <Text size="sm" fw={600}>
+        <Text size="sm" fw={600} className="tabular">
           {props.value}
         </Text>
       </Group>
-      {props.percent !== null && <Progress value={props.percent} aria-label={props.label} />}
+      {props.percent !== null && <Progress size="sm" color="var(--mantine-color-dimmed)" value={props.percent} aria-label={props.label} />}
       {props.note && (
         <Text size="xs" c="dimmed">
           {props.note}

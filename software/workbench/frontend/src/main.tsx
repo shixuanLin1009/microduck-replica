@@ -1,9 +1,11 @@
+import '@fontsource-variable/inter/wght.css';
+import '@fontsource-variable/jetbrains-mono/wght.css';
 import '@mantine/core/styles.css';
 import '@mantine/notifications/styles.css';
 import 'mantine-datatable/styles.css';
 import './app.css';
 
-import { createTheme, MantineProvider, v8CssVariablesResolver } from '@mantine/core';
+import { MantineProvider } from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { lazy, StrictMode, Suspense } from 'react';
@@ -21,18 +23,11 @@ import { LogicPage } from './pages/LogicPage';
 import { NewJobPage } from './pages/NewJobPage';
 import { RunPage } from './pages/RunPage';
 import { RunsPage } from './pages/RunsPage';
+import { theme, variables } from './theme';
 
 // The 3D library is large, so only this page loads it.
 const PartsPage = lazy(() => import('./pages/PartsPage'));
 
-const theme = createTheme({
-  primaryColor: 'teal',
-  // White text on the fill, and the fill as text on white, both stay readable.
-  primaryShade: { light: 9, dark: 8 },
-  defaultRadius: 'md',
-  fontFamily: '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif',
-  respectReducedMotion: true,
-});
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1 } } });
 
 /** The address of the former 3D page. The open view is now part of its run. */
@@ -48,8 +43,7 @@ function OpenView() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {/* Its light badges and buttons are a thin tint, which is calmer than the default in dark mode. */}
-    <MantineProvider theme={theme} defaultColorScheme="auto" cssVariablesResolver={v8CssVariablesResolver}>
+    <MantineProvider theme={theme} defaultColorScheme="auto" cssVariablesResolver={variables}>
       <Notifications position="top-right" />
       <QueryClientProvider client={queryClient}>
         {/* As transitions, page changes would wait for a robot that is walking on the page. */}
