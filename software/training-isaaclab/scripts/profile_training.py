@@ -35,7 +35,7 @@ from isaaclab_rl.entrypoints.backends.runner_rsl_rl import (
     create_rsl_rl_runner,
     wrap_rsl_rl_env,
 )
-from isaaclab_rl.entrypoints.common import close_env
+from isaaclab_rl.entrypoints.common import close_env, scoped_torch_backend_flags
 from isaaclab_tasks.utils import resolve_task_config
 
 from microduck_hd1910_isaaclab import inverse_weights
@@ -209,7 +209,11 @@ def main() -> None:
         inverse_weights.mujoco_warp.set_const_0 = inverse_weights.original_set_const_0
     else:
         result["fast_inverse_weights"] = inverse_weights.install()
-    with launch_simulation(env_cfg, args), contextlib.ExitStack() as cleanup:
+    # The same settings as `isaaclab train`; without TF32 the learning phase takes a third longer.
+    flags = scoped_torch_backend_flags(
+        cuda_matmul_allow_tf32=True, cudnn_allow_tf32=True, cudnn_deterministic=False, cudnn_benchmark=True
+    )
+    with flags, launch_simulation(env_cfg, args), contextlib.ExitStack() as cleanup:
         configure_rsl_rl_env_cfg(env_cfg, agent_cfg)
         env = gym.make(args.task, cfg=env_cfg)
         cleanup.callback(close_env, env)
