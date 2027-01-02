@@ -179,6 +179,7 @@ For page development, run `./start.sh` and, in a second terminal, `npm run dev` 
 | Backend tests, page tests, browser test with a stand-in trainer | Pass |
 | Curves and comparison with three real Isaac Lab runs (up to 20,000 iterations) | Works |
 | Backend speed with generated logs shaped like the real ones (18 runs, 34 curves, up to 20,000 iterations), in a cloud container | First opening of a long run after a restart 2.1 s before, 0.7 s now; page files 1.45 MB before, 0.43 MB now |
+| Reading the largest real log (50,000 iterations, 33 curves, 108 MB), in a cloud container, 2027-01-02 | 1.4 s before, 0.07 s now, with exactly the same steps and values; the file alone takes 0.01 s to read. The list of 60 runs without its saved summaries: 10.1 s before, 1.3 s now |
 | The faster log reading on the PC, with the six largest real Isaac Lab logs | Same values as before; a 20,000-iteration log reads in 0.4 s instead of 0.8 s |
 | Real mjlab training with this command form (16 environments, 2 iterations, CPU) | Works |
 | Isaac Lab and mjlab training on an RTX 5090, started through the API (64 environments, 5 iterations each) | Works |

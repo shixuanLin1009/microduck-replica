@@ -6,6 +6,10 @@ from isaaclab.utils import clone, replace
 from isaaclab_assets.robots.microduck import MICRODUCK_ALLCOLLISIONS_CFG, MICRODUCK_BACKLASH_CFG, MICRODUCK_CFG
 
 from . import constants as c
+from . import inverse_weights
+
+# Every task here randomizes masses and armatures at each reset, which MuJoCo Warp makes expensive.
+inverse_weights.install()
 
 HD1910_MOTOR_CFG = BamMotorCfg(
     model="m6",
